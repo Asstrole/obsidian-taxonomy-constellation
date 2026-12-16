@@ -1,0 +1,2498 @@
+/* Taxonomy Constellation for Obsidian (MIT)
+ * Layer 3 of the Researcher Suite — Cross-Corpus Epistemic Synthesis & Discovery.
+ * Desktop & Mobile compatible (isDesktopOnly: false): pure Web & Obsidian APIs only.
+ */
+/* global ConstellationCore, activeDocument */
+"use strict";
+
+const {
+  Plugin,
+  ItemView,
+  Modal,
+  Notice,
+  PluginSettingTab,
+  Setting,
+  FuzzySuggestModal,
+  TFile,
+  TFolder,
+  MarkdownView,
+  requestUrl,
+  normalizePath,
+} = require("obsidian");
+
+const Core = typeof ConstellationCore !== "undefined" ? ConstellationCore : require("./core/constellation-core.js");
+
+const VIEW_TYPE_CONSTELLATION = "taxonomy-constellation-view";
+const ZOTERO_LOCAL_API = Core.ZOTERO_LOCAL_API_BASE || "http://localhost:23119";
+
+const SECRET_KEYS = {
+  gemini: ["taxonomy-constellation-gemini", "taxonomy-pdf-triage-gemini"],
+  anthropic: ["taxonomy-constellation-anthropic", "taxonomy-pdf-triage-anthropic"],
+  openai: ["taxonomy-constellation-openai", "taxonomy-pdf-triage-openai"],
+  zotero: ["taxonomy-constellation-zotero", "taxonomy-pdf-triage-zotero"],
+};
+
+const DEFAULT_SETTINGS = {
+  inheritTriageConfig: true,
+  provider: "gemini",
+  geminiModel: "gemini-3.8-flash",
+  anthropicModel: "claude-sonnet-5-5",
+  openaiBaseURL: "http://localhost:11434/v1",
+  openaiModel: "qwen2.5:7b",
+  openaiJsonMode: true,
+  louvainResolution: 1.0,
+  excludeArchivalSlot8: true,
+  enableZotFlowIdb: true,
+  enableZoteroLocalApi: true,
+  preferZotFlowLinks: true,
+  outputFolder: "_Constellation_Exports",
+  objectivesFolder: "_Research_Objectives",
+  muralTheme: "auto",
+  researchProfiles: [],
+  // Fallback only if app.secretStorage unavailable
+  geminiApiKey: "",
+  anthropicApiKey: "",
+  openaiApiKey: "",
+  zoteroApiKey: "",
+};
+
+// ── Pure-DOM & Obsidian Accessibility Helpers ───────────────────────────────
+
+function getDoc(el) {
+  if (el && el.ownerDocument) return el.ownerDocument;
+  if (typeof activeDocument !== "undefined" && activeDocument) return activeDocument;
+  if (typeof globalThis !== "undefined" && globalThis.activeDocument) return globalThis.activeDocument;
+  return null;
+}
+
+function setCssVar(el, name, val) {
+  if (!el) return;
+  if (typeof el.setCssProps === "function") el.setCssProps({ [name]: val });
+  else if (el.style && typeof el.style.setProperty === "function") el.style.setProperty(name, val);
+}
+
+function setObsTip(el, text, pos = "top") {
+  if (!el || typeof el.setAttribute !== "function") return;
+  if (typeof el.removeAttribute === "function") el.removeAttribute("title");
+  const clean = String(text || "").trim();
+  if (clean) {
+    el.setAttribute("aria-label", clean);
+    el.setAttribute("data-tooltip-position", pos);
+  } else if (typeof el.removeAttribute === "function") {
+    el.removeAttribute("aria-label");
+    el.removeAttribute("data-tooltip-position");
+  }
+}
+
+function appendSwatchDot(parent, hex) {
+  const norm = Core.validHex(hex, "#64748B");
+  const isWhite = norm === "#FFFFFF" || Core.relativeLuminance(norm) > 0.88;
+  const dot = parent.createSpan({ cls: `tct-swatch-dot${isWhite ? " is-white" : ""}` });
+  setCssVar(dot, "--tct-dot-color", norm);
+  return dot;
+}
+
+function createSvgNode(doc, tag, attrs = {}) {
+  const ns = "http://www.w3.org/2000/svg";
+  const el = doc && typeof doc.createElementNS === "function" ? doc.createElementNS(ns, tag) : null;
+  if (!el) return null;
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v != null && typeof el.setAttribute === "function") el.setAttribute(k, String(v));
+  }
+  return el;
+}
+
+async function httpObsidian({ url, method = "GET", headers = {}, body = undefined }) {
+  const req = { url, method, headers, throw: false };
+  if (body !== undefined) {
+    req.body = body;
+    const ct = Object.keys(headers).find((k) => k.toLowerCase() === "content-type");
+    if (ct) req.contentType = headers[ct];
+  }
+  const res = await requestUrl(req);
+  const text = typeof res.text === "string" ? res.text : "";
+  let json = res.json || null;
+  if (!json && text) {
+    try { json = JSON.parse(text); } catch (_) { json = null; }
+  }
+  return { status: res.status || 0, headers: res.headers || {}, text, json };
+}
+
+// ── Streaming ZotFlow IndexedDB Reader (openCursor streaming) ───────────────
+
+async function readZotFlowIdbStreaming({ filterParentKeys = null, maxRecords = 25000 } = {}) {
+  const idb = typeof globalThis !== "undefined" ? globalThis.indexedDB : null;
+  if (!idb || typeof idb.open !== "function") return null;
+
+  // Discover existing ZotFlow DB name without ever creating a ghost database
+  let dbName = "";
+  if (typeof idb.databases === "function") {
+    try {
+      const dbs = await idb.databases();
+      const names = (Array.isArray(dbs) ? dbs : []).map((d) => d && d.name).filter(Boolean);
+      if (names.includes("zotflow-dev")) dbName = "zotflow-dev";
+      else if (names.includes("zotflow")) dbName = "zotflow";
+      else dbName = names.find((n) => /^zotflow/i.test(n)) || "";
+    } catch (_) {
+      dbName = "zotflow-dev";
+    }
+  } else {
+    dbName = "zotflow-dev";
+  }
+  if (!dbName) return null;
+
+  const db = await new Promise((resolve) => {
+    let settled = false;
+    const finish = (v) => { if (!settled) { settled = true; resolve(v); } };
+    try {
+      const req = idb.open(dbName);
+      req.onupgradeneeded = () => {
+        try { req.transaction?.abort(); } catch (_) {}
+        finish(null);
+      };
+      req.onerror = () => finish(null);
+      req.onsuccess = () => finish(req.result || null);
+    } catch (_) {
+      finish(null);
+    }
+  });
+  if (!db) return null;
+
+  const storeNames = Array.from(db.objectStoreNames || []);
+  if (!storeNames.includes("items")) {
+    try { db.close(); } catch (_) {}
+    return null;
+  }
+
+  const streamStore = (storeName, predicate) =>
+    new Promise((resolve) => {
+      const out = [];
+      try {
+        const tx = db.transaction([storeName], "readonly");
+        const store = tx.objectStore(storeName);
+        const curReq = store.openCursor();
+        curReq.onerror = () => resolve(out);
+        curReq.onsuccess = (ev) => {
+          const cursor = ev && ev.target && ev.target.result;
+          if (!cursor || out.length >= maxRecords) {
+            resolve(out);
+            return;
+          }
+          const val = cursor.value;
+          if (!predicate || predicate(val)) out.push(val);
+          cursor.continue();
+        };
+      } catch (_) {
+        resolve(out);
+      }
+    });
+
+  const libraries = storeNames.includes("libraries") ? await streamStore("libraries") : [];
+  const keySet = filterParentKeys && filterParentKeys.size ? filterParentKeys : null;
+
+  // Stream items via openCursor(), filtering to relevant items & annotations/notes cleanly
+  const allMatched = await streamStore("items", (it) => {
+    if (!it || it.trashed === 1 || it.deleted) return false;
+    if (!keySet) return true;
+    const k = String(it.key || it.itemKey || "").toUpperCase();
+    const p = String(it.parentItem || "").toUpperCase();
+    return keySet.has(k) || keySet.has(p) || it.itemType === "annotation" || it.itemType === "attachment";
+  });
+
+  try { db.close(); } catch (_) {}
+
+  if (!keySet) return { items: allMatched, libraries };
+  // Keep attachments belonging to keySet, plus annotations belonging to those attachments
+  const attKeys = new Set();
+  for (const it of allMatched) {
+    if (it.itemType === "attachment" && keySet.has(String(it.parentItem || "").toUpperCase())) {
+      attKeys.add(String(it.key || it.itemKey || "").toUpperCase());
+    }
+  }
+  const filtered = allMatched.filter((it) => {
+    const k = String(it.key || it.itemKey || "").toUpperCase();
+    const p = String(it.parentItem || "").toUpperCase();
+    return keySet.has(k) || keySet.has(p) || attKeys.has(p);
+  });
+  return { items: filtered, libraries };
+}
+
+// ── Zotero 7 Local API Reader (http://localhost:23119) ──────────────────────
+
+async function zoteroLocalGet(pathStr) {
+  const res = await httpObsidian({
+    url: `${ZOTERO_LOCAL_API}${pathStr}`,
+    method: "GET",
+    headers: { "Zotero-Allowed-Request": "1" },
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`Zotero Local API unavailable (HTTP ${res.status})`);
+  }
+  return res.json;
+}
+
+async function fetchZoteroLocalCollections() {
+  const cols = await zoteroLocalGet("/api/users/0/collections?limit=100");
+  return (Array.isArray(cols) ? cols : []).map((c) => ({
+    key: c.key || (c.data && c.data.key) || "",
+    name: (c.data && c.data.name) || c.name || "Untitled Collection",
+  })).filter((c) => c.key);
+}
+
+async function fetchZoteroCollectionItemsWithChildren(collectionKey) {
+  const all = [];
+  let start = 0;
+  while (start < 1000) {
+    const batch = await zoteroLocalGet(
+      `/api/users/0/collections/${encodeURIComponent(collectionKey)}/items?limit=100&start=${start}`
+    );
+    if (!Array.isArray(batch) || !batch.length) break;
+    all.push(...batch);
+    if (batch.length < 100) break;
+    start += 100;
+  }
+  // Fetch PDF attachment annotation children for each top-level parent
+  const extraChildren = [];
+  for (const it of all) {
+    const d = it.data || it;
+    if (d.itemType === "attachment" && /pdf/i.test(String(d.contentType || ""))) {
+      try {
+        const ch = await zoteroLocalGet(`/api/users/0/items/${encodeURIComponent(it.key || d.key)}/children?limit=100`);
+        if (Array.isArray(ch)) extraChildren.push(...ch);
+      } catch (_) {}
+    }
+  }
+  return [...all, ...extraChildren];
+}
+
+// ── Modals: Folder Picker, Multi-Select, Scope Picker, Export, Confirm, Guide ─
+
+class FolderSuggestModal extends FuzzySuggestModal {
+  constructor(app, folders, onChoose) {
+    super(app);
+    this.folders = folders;
+    this.onChoose = onChoose;
+    this.setPlaceholder("Choose a vault folder to map in Taxonomy Constellation...");
+  }
+  getItems() { return this.folders; }
+  getItemText(folder) { return folder.path || "/"; }
+  onChooseItem(folder) { this.onChoose(folder); }
+}
+
+class MultiSelectNotesModal extends Modal {
+  constructor(app, files, onConfirm) {
+    super(app);
+    this.files = files;
+    this.onConfirm = onConfirm;
+    this.selected = new Set();
+    this.query = "";
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.modalEl?.addClass("tct-modal");
+    contentEl.createEl("h3", { text: "Multi-Select Vault Notes for Constellation" });
+    const search = contentEl.createEl("input", {
+      type: "text",
+      cls: "tct-search-input",
+      attr: { placeholder: "Filter markdown notes..." },
+    });
+    const listEl = contentEl.createDiv({ cls: "tct-picker-list" });
+    const footer = contentEl.createDiv({ cls: "tct-header-group" });
+    const countSpan = footer.createSpan({ cls: "tct-pill", text: "0 selected" });
+    const goBtn = footer.createEl("button", { cls: "tct-btn is-primary", text: "Map Selected Notes" });
+
+    const renderList = () => {
+      listEl.empty();
+      const q = this.query.toLowerCase();
+      const matches = this.files.filter((f) => !q || f.path.toLowerCase().includes(q)).slice(0, 120);
+      for (const f of matches) {
+        const row = listEl.createEl("label", { cls: "tct-picker-row" });
+        const cb = row.createEl("input", { type: "checkbox" });
+        cb.checked = this.selected.has(f.path);
+        cb.addEventListener("change", () => {
+          if (cb.checked) this.selected.add(f.path);
+          else this.selected.delete(f.path);
+          countSpan.textContent = `${this.selected.size} selected`;
+        });
+        row.createSpan({ text: f.path });
+      }
+    };
+    search.addEventListener("input", () => { this.query = search.value; renderList(); });
+    goBtn.addEventListener("click", () => {
+      const picked = this.files.filter((f) => this.selected.has(f.path));
+      if (!picked.length) {
+        new Notice("Select at least one note first.");
+        return;
+      }
+      this.close();
+      this.onConfirm(picked);
+    });
+    renderList();
+  }
+}
+
+class ScopePickerModal extends Modal {
+  constructor(app, plugin, onSelectScope) {
+    super(app);
+    this.plugin = plugin;
+    this.onSelectScope = onSelectScope;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.modalEl?.addClass("tct-modal");
+    contentEl.createEl("h3", { text: "Select Corpus Scope — Taxonomy Constellation" });
+    contentEl.createEl("p", {
+      cls: "setting-item-description",
+      text: "All harvesting, TF-IDF/BM25, Louvain clustering, Swanson A-B-C structural holes, Gap-to-Finding matching, and Reviewer #2 audits run 100% offline locally (zero API cost).",
+    });
+
+    const addOption = (icon, title, desc, onClick) => {
+      const row = contentEl.createDiv({ cls: "tct-clickable-row" });
+      const head = row.createDiv({ cls: "tct-header-group" });
+      head.createSpan({ text: `${icon} ` });
+      head.createEl("strong", { text: title });
+      row.createSpan({ cls: "setting-item-description", text: desc });
+      row.addEventListener("click", () => { this.close(); onClick(); });
+    };
+
+    const grid = contentEl.createDiv({ cls: "tct-picker-list" });
+    const addInGrid = (icon, title, desc, onClick) => {
+      const row = grid.createDiv({ cls: "tct-clickable-row" });
+      const head = row.createDiv({ cls: "tct-header-group" });
+      head.createSpan({ text: `${icon} ` });
+      head.createEl("strong", { text: title });
+      row.createSpan({ cls: "setting-item-description", text: desc });
+      row.addEventListener("click", () => { this.close(); onClick(); });
+    };
+
+    addInGrid("📁", "Current Note's Folder", "Harvest all coded Markdown notes & Visual Books in the active note's parent folder.", () => this.onSelectScope({ kind: "current-folder" }));
+    addInGrid("🗂️", "Pick Any Vault Folder...", "Browse and select any literature folder in your vault.", () => this.onSelectScope({ kind: "pick-folder" }));
+    addInGrid("☑️", "Multi-Select Notes...", "Cherry-pick specific papers or synthesis notes to cross-analyze.", () => this.onSelectScope({ kind: "multi-select" }));
+    addInGrid("📋", "From Batch Triage Report (_Triage_Reports/)", "Load sources and reloadable Methodology Pack from a saved Triage Report.", () => this.onSelectScope({ kind: "triage-report" }));
+    addInGrid("📚", "Zotero Collection (Local API localhost:23119)", "Harvest PDF highlights and child notes directly from a running Zotero 7 collection.", () => this.onSelectScope({ kind: "zotero-collection" }));
+    addInGrid("🌍", "Whole Vault Coded Corpus", "Scan all Markdown notes carrying [!tnt-1..9] callouts or Zing/manual highlights.", () => this.onSelectScope({ kind: "whole-vault" }));
+    addInGrid("🧪", "Launch 60-Second Interactive Demo (In-Memory)", "Load the bundled 8-paper CC-BY Human-AI Trust Starter Pack — zero files written to vault.", () => this.onSelectScope({ kind: "demo" }));
+    void addOption;
+  }
+}
+
+class ExportConstellationModal extends Modal {
+  constructor(app, plugin, state) {
+    super(app);
+    this.plugin = plugin;
+    this.state = state;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.modalEl?.addClass("tct-modal");
+    contentEl.createEl("h3", { text: "Export Cross-Corpus Constellation" });
+    contentEl.createEl("p", {
+      cls: "setting-item-description",
+      text: `Output folder: ${this.plugin.settings.outputFolder} · Zero external network calls · True-color circular dots everywhere.`,
+    });
+
+    const list = contentEl.createDiv({ cls: "tct-picker-list" });
+    const addExp = (title, desc, fn) => {
+      const row = list.createDiv({ cls: "tct-clickable-row" });
+      row.createEl("strong", { text: title });
+      row.createSpan({ cls: "setting-item-description", text: desc });
+      row.addEventListener("click", async () => {
+        this.close();
+        await fn();
+      });
+    };
+
+    addExp(
+      "🎨 Panoramic Corpus Synthesis Mural (.excalidraw.md)",
+      "5-Zone editable Excalidraw canvas with cluster neighborhoods, curved tension/bridge arrows, Gap River, and manual-edit hash guard.",
+      () => this.plugin.exportPanoramicMural(this.state, "excalidraw")
+    );
+    addExp(
+      "📐 Panoramic Mural — Pure Vector (.svg)",
+      "Crisp standalone vector SVG with true-color circular dots and clickable zotero:// & obsidian:// quote links.",
+      () => this.plugin.exportPanoramicMural(this.state, "svg")
+    );
+    addExp(
+      "📄 Panoramic Mural — Shareable Vector (.pdf)",
+      "Pure-JS PDF 1.4 poster with embedded clickable /URI link hotspots — zero browser print artifacts.",
+      () => this.plugin.exportPanoramicMural(this.state, "pdf")
+    );
+    addExp(
+      "📝 Convergence & Contradiction Synthesis Report (.md)",
+      "Structured Markdown synthesis report with true-color dots, Slot 6 methodological clashes, Gap ledger, Swanson bridges, and Reviewer #2 scorecard.",
+      () => this.plugin.exportSynthesisReportMarkdown(this.state)
+    );
+    addExp(
+      "🗂️ Living Obsidian .base + UTF-8 BOM .csv Evidence Matrix",
+      "Generates a 3-view Obsidian Bases file plus an Excel/R/Python-ready CSV matrix across all sources and active objective lenses.",
+      () => this.plugin.exportMatrixAndBase(this.state)
+    );
+    addExp(
+      "🌐 Standalone Interactive Advisor Brief (.html)",
+      "Self-contained zero-CDN single HTML file for advisors or co-authors with interactive slot/track filters, embedded SVG graph, and print stylesheet.",
+      () => this.plugin.exportStandaloneAdvisorBrief(this.state)
+    );
+  }
+}
+
+class ConfirmLLMSynthesisModal extends Modal {
+  constructor(app, { providerLabel, endpoint, trackLabel, atomCount, charCount, onConfirm }) {
+    super(app);
+    this.info = { providerLabel, endpoint, trackLabel, atomCount, charCount, onConfirm };
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.modalEl?.addClass("tct-modal");
+    contentEl.createEl("h3", { text: `Confirm Optional AI Synthesis (${this.info.trackLabel})` });
+    const box = contentEl.createDiv({ cls: "tct-card" });
+    box.createEl("p", {
+      text: `You are about to send ${this.info.atomCount} verified verbatim epistemic atoms (~${this.info.charCount.toLocaleString()} chars) to ${this.info.providerLabel} (${this.info.endpoint}).`,
+    });
+    box.createEl("p", {
+      cls: "setting-item-description",
+      text: this.info.trackLabel.includes("Epoché")
+        ? "Track B Firewall Active: All Research Objectives and [!tnt-objective] text have been stripped prior to transmission. Every returned insight must retain >= 2 cross-paper atom IDs or is dropped."
+        : "Track A Active: Active Research Objectives and Slot 6 Methods are included. Every returned matrix cell and scaffold claim is verified against real atom IDs.",
+    });
+    const btns = contentEl.createDiv({ cls: "tct-header-group" });
+    const cancel = btns.createEl("button", { cls: "tct-btn", text: "Cancel" });
+    const go = btns.createEl("button", { cls: "tct-btn is-primary", text: "Run Verified Synthesis" });
+    cancel.addEventListener("click", () => this.close());
+    go.addEventListener("click", () => { this.close(); this.info.onConfirm(); });
+  }
+}
+
+// ── M4 In-App "? How to Read Your Constellation" 4-Tab Visual Walkthrough ───
+
+class HowToReadConstellationModal extends Modal {
+  constructor(app, plugin, onLaunchDemo) {
+    super(app);
+    this.plugin = plugin;
+    this.onLaunchDemo = onLaunchDemo;
+    this.activeTab = "nodes";
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.modalEl?.addClass("tct-modal");
+    contentEl.createEl("h2", { text: "How to Read Your Taxonomy Constellation" });
+
+    const tabsBar = contentEl.createDiv({ cls: "tct-tabs" });
+    const body = contentEl.createDiv();
+    const tabs = [
+      { id: "nodes", label: "Reading Multi-Ring Nodes" },
+      { id: "uv", label: "4 Invisible Lines & UV Blacklight" },
+      { id: "tracks", label: "Objective-Guided vs. Epoché" },
+      { id: "demo", label: "Launch 60-Second Demo" },
+    ];
+
+    const renderTab = () => {
+      tabsBar.empty();
+      for (const t of tabs) {
+        const b = tabsBar.createEl("button", {
+          cls: `tct-tab-btn${this.activeTab === t.id ? " is-active" : ""}`,
+          text: t.label,
+        });
+        b.addEventListener("click", () => { this.activeTab = t.id; renderTab(); });
+      }
+      body.empty();
+      const doc = getDoc(body);
+
+      if (this.activeTab === "nodes") {
+        body.createEl("p", {
+          text: "Each paper appears as a Multi-Ring Epistemic Node whose outer arc proportions encode its exact 9-color taxonomy profile—letting you tell a Methods-heavy paper from a Findings-heavy or Critique-heavy paper at a glance.",
+        });
+        // Crisp pure-DOM vector diagram illustrating Multi-Ring Node
+        const svg = createSvgNode(doc, "svg", { viewBox: "0 0 560 155", class: "tct-guide-svg" });
+        if (svg) {
+          svg.appendChild(createSvgNode(doc, "rect", { x: 0, y: 0, width: 560, height: 155, fill: "#111724" }));
+          // Sample multi-ring node
+          svg.appendChild(createSvgNode(doc, "circle", { cx: 95, cy: 78, r: 42, fill: "none", stroke: "#A855F7", "stroke-width": 2, "stroke-dasharray": "4 3" }));
+          svg.appendChild(createSvgNode(doc, "circle", { cx: 95, cy: 78, r: 30, fill: "#182032", stroke: "#5FB236", "stroke-width": 7, "stroke-dasharray": "75 120" }));
+          svg.appendChild(createSvgNode(doc, "circle", { cx: 95, cy: 78, r: 30, fill: "none", stroke: "#9956BE", "stroke-width": 7, "stroke-dasharray": "48 150", "stroke-dashoffset": "-78" }));
+          svg.appendChild(createSvgNode(doc, "circle", { cx: 95, cy: 78, r: 30, fill: "none", stroke: "#E56EEE", "stroke-width": 7, "stroke-dasharray": "36 160", "stroke-dashoffset": "-129" }));
+          svg.appendChild(createSvgNode(doc, "circle", { cx: 95, cy: 78, r: 22, fill: "#182032", stroke: "#475569", "stroke-width": 1.2 }));
+          const tStar = createSvgNode(doc, "text", { x: 95, y: 83, "text-anchor": "middle", fill: "#F8FAFC", "font-size": 14, "font-weight": 700 });
+          tStar.textContent = "★";
+          svg.appendChild(tStar);
+          const labels = [
+            [185, 36, "#5FB236", "Outer Donut Arcs: True-color 9-slot distribution (Findings, Methods, Gaps...)"],
+            [185, 64, "#F8FAFC", "Inner Circle Size: Scales with total verified epistemic atoms"],
+            [185, 92, "#FFD400", "★ Center Star: Top-decile Brandes Betweenness Broker bridging clusters"],
+            [185, 120, "#A855F7", "Dashed Violet Orbit: Maverick / Outlier paper deviating from consensus"],
+          ];
+          for (const [lx, ly, col, txt] of labels) {
+            svg.appendChild(createSvgNode(doc, "circle", { cx: lx, cy: ly - 4, r: 4.5, fill: col }));
+            const tEl = createSvgNode(doc, "text", { x: lx + 12, y: ly, fill: "#CBD5E1", "font-size": 12 });
+            tEl.textContent = txt;
+            svg.appendChild(tEl);
+          }
+          body.appendChild(svg);
+        }
+        body.createEl("p", {
+          cls: "setting-item-description",
+          text: "Click any node to inspect all of its verbatim passages, methodological profile, and direct PDF/Note jump links.",
+        });
+      } else if (this.activeTab === "uv") {
+        body.createEl("p", {
+          text: "Hold Shift (or click UV Blacklight) to dim ordinary direct citations to 5% opacity so ONLY uncited invisible lines glow across communities:",
+        });
+        const ul = body.createDiv({ cls: "tct-picker-list" });
+        const rows = [
+          ["#5FB236", "Emerald Solid — Corroborated Convergence", "Independent papers supporting overlapping constructs across distinct works."],
+          ["#F19837", "Crimson-Orange Dashed — Empirical / Cross-Silo Contradiction", "Opposite polarity Slot 4 Findings or Slot 2 Ethics vs. Slot 4/5—click to compare Slot 6 Methods side-by-side."],
+          ["#E56EEE", "Magenta to Green Arrow — Gap-to-Finding Closure", "An earlier paper's Slot 7 Knowledge Gap answered (or partially answered) by a newer paper's Slot 4 Finding."],
+          ["#FFD400", "Luminous Gold Dashed — Swanson A-B-C Structural Hole", "Two uncited communities linked through a shared pivot mechanism B where zero papers connect A to C."],
+        ];
+        for (const [hex, heading, desc] of rows) {
+          const card = ul.createDiv({ cls: "tct-card" });
+          const h = card.createDiv({ cls: "tct-header-group" });
+          appendSwatchDot(h, hex);
+          h.createEl("strong", { text: heading });
+          card.createSpan({ cls: "setting-item-description", text: desc });
+        }
+      } else if (this.activeTab === "tracks") {
+        const cardA = body.createDiv({ cls: "tct-card" });
+        cardA.createEl("strong", { text: "🎯 Track A: Objective-Guided Synthesis" });
+        cardA.createEl("p", {
+          text: "Use when writing a structured literature review or testing lens saturation against your Research Objectives (auto-inherited from Taxonomy PDF Triage or Methodology Packs). Highlights matched papers with an objective corona and builds Evidence Matrices, Saturation Scorecards, and Thematic Review Scaffolds.",
+        });
+        const cardB = body.createDiv({ cls: "tct-card" });
+        cardB.createEl("strong", { text: "🔭 Track B: Epoché / Blind-Spot Discovery" });
+        cardB.createEl("p", {
+          text: "Use when bracketing your prior assumptions to uncover unasked dissertation gaps, cross-silo ethical tensions, Maverick outliers, and Swanson A-B-C bridges. Strictly strips all Research Objectives before optional LLM passes and unconditionally drops any claim with fewer than 2 surviving cross-paper atom IDs.",
+        });
+      } else {
+        body.createEl("p", {
+          text: "Load the bundled 8-paper CC-BY 4.0 Human-AI Trust & Decision-Making Starter Pack purely in memory (zero files written to your vault or Zotero library) to experience:",
+        });
+        const ul = body.createEl("ul");
+        ul.createEl("li", { text: "Multi-ring true-color paper nodes + Okafor (2026) dashed Maverick qualitative ethnography halo." });
+        ul.createEl("li", { text: "Hold Shift UV Blacklight revealing Lacroux (2022) -> Chen & Patel (2025) Gap Closure and Swanson A-B-C bridges." });
+        ul.createEl("li", { text: "Singh & Wu (2021) vs. Kozak & Fel (2024) empirical contradiction with side-by-side Slot 6 Methods inspection." });
+        ul.createEl("li", { text: "Serendipity Dice forced collisions and deterministic Reviewer #2 stress testing." });
+        const launch = body.createEl("button", { cls: "tct-btn is-primary", text: "🧪 Launch 60-Second Interactive Demo Now" });
+        launch.addEventListener("click", () => {
+          this.close();
+          if (typeof this.onLaunchDemo === "function") this.onLaunchDemo();
+        });
+      }
+    };
+    renderTab();
+  }
+}
+
+// ── Interactive Frosted-Glass ConstellationView (Obsidian ItemView) ─────────
+
+class ConstellationView extends ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+    this.state = {
+      corpus: null,
+      offlineGraph: null,
+      trackA: null,
+      trackB: null,
+      activeProfiles: [],
+      layout: null,
+      mode: "objective", // "objective" | "epoche"
+      uvPinned: false,
+      shiftHeld: false,
+      slotFilter: "",
+      yearMax: null,
+      yearBounds: [2000, 2026],
+      searchQuery: "",
+      selectedEdgeId: null,
+      selectedSourceId: null,
+      drawerMode: "overview", // "overview" | "edge" | "node" | "serendipity" | "reviewer2"
+      serendipityRoll: null,
+      serendipityVisited: [],
+      serendipitySeed: 1,
+      reviewer2Ai: null,
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+      dragNodeId: null,
+      isPanning: false,
+      dragStart: null,
+      healthClickCount: 0,
+      healthClickTimer: null,
+    };
+    this._onKeyDown = null;
+    this._onKeyUp = null;
+    this._onBlur = null;
+    this._resizeObserver = null;
+  }
+
+  getViewType() { return VIEW_TYPE_CONSTELLATION; }
+  getDisplayText() { return "Taxonomy Constellation"; }
+  getIcon() { return "sparkles"; }
+
+  async onOpen() {
+    this.buildShell();
+    this.bindKeyboardUV();
+    if (!this.state.corpus) {
+      // Load 60-second in-memory demo automatically on virgin open so first-time users see an active constellation immediately
+      this.loadCorpusBundle(Core.buildStarterDemoCorpus(), { notice: false });
+    } else {
+      this.renderAll();
+    }
+  }
+
+  async onClose() {
+    const win = this.containerEl?.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
+    if (win) {
+      if (this._onKeyDown) win.removeEventListener("keydown", this._onKeyDown);
+      if (this._onKeyUp) win.removeEventListener("keyup", this._onKeyUp);
+      if (this._onBlur) win.removeEventListener("blur", this._onBlur);
+    }
+    if (this._resizeObserver) {
+      try { this._resizeObserver.disconnect(); } catch (_) {}
+      this._resizeObserver = null;
+    }
+  }
+
+  isUvActive() {
+    return Boolean(this.state.uvPinned || this.state.shiftHeld);
+  }
+
+  bindKeyboardUV() {
+    const win = this.containerEl?.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
+    if (!win || typeof win.addEventListener !== "function") return;
+    this._onKeyDown = (ev) => {
+      if (ev.key === "Shift" && !this.state.shiftHeld) {
+        this.state.shiftHeld = true;
+        this.updateUvUi();
+        this.drawCanvas();
+      }
+    };
+    this._onKeyUp = (ev) => {
+      if (ev.key === "Shift" && this.state.shiftHeld) {
+        this.state.shiftHeld = false;
+        this.updateUvUi();
+        this.drawCanvas();
+      }
+    };
+    this._onBlur = () => {
+      if (this.state.shiftHeld) {
+        this.state.shiftHeld = false;
+        this.updateUvUi();
+        this.drawCanvas();
+      }
+    };
+    win.addEventListener("keydown", this._onKeyDown);
+    win.addEventListener("keyup", this._onKeyUp);
+    win.addEventListener("blur", this._onBlur);
+  }
+
+  buildShell() {
+    const root = this.contentEl;
+    root.empty();
+    root.addClass("tct-view-root");
+
+    // 1. Frosted-Glass Control Header
+    const header = root.createDiv({ cls: "tct-header" });
+    const leftGrp = header.createDiv({ cls: "tct-header-group" });
+
+    this.scopeBtn = leftGrp.createEl("button", { cls: "tct-btn", text: "📂 Scope" });
+    setObsTip(this.scopeBtn, "Choose corpus scope (Folder, Multi-Select, Triage Report, Zotero Collection, Whole Vault, or Demo)");
+    this.scopeBtn.addEventListener("click", () => {
+      new ScopePickerModal(this.app, this.plugin, (choice) => this.plugin.loadScopeIntoView(choice, this)).open();
+    });
+
+    const seg = leftGrp.createDiv({ cls: "tct-segmented" });
+    this.btnObj = seg.createEl("button", { cls: "tct-seg-btn is-active", text: "🎯 Objective-Guided" });
+    setObsTip(this.btnObj, "Track A: Align corpus against active Research Objectives & Analytical Lenses");
+    this.btnEpo = seg.createEl("button", { cls: "tct-seg-btn", text: "🔭 Epoché" });
+    setObsTip(this.btnEpo, "Track B: Bracket all objectives to surface blind spots, uncited contradictions, and Swanson A-B-C bridges");
+
+    this.btnObj.addEventListener("click", () => this.setMode("objective"));
+    this.btnEpo.addEventListener("click", () => this.setMode("epoche"));
+
+    this.uvBtn = leftGrp.createEl("button", { cls: "tct-btn", text: "🌌 UV Blacklight" });
+    setObsTip(this.uvBtn, "Hold Shift or toggle to fade routine citations and illuminate only uncited invisible lines");
+    this.uvBtn.addEventListener("click", () => {
+      this.state.uvPinned = !this.state.uvPinned;
+      this.updateUvUi();
+      this.drawCanvas();
+    });
+
+    const rightGrp = header.createDiv({ cls: "tct-header-group" });
+    this.healthBadge = rightGrp.createSpan({ cls: "tct-health-badge", text: "✅ Healthy" });
+    setObsTip(this.healthBadge, "Corpus provenance health (triple-click for Reviewer #2 shortcut)");
+    this.healthBadge.addEventListener("click", () => {
+      this.state.healthClickCount++;
+      if (this.state.healthClickTimer) clearTimeout(this.state.healthClickTimer);
+      this.state.healthClickTimer = setTimeout(() => { this.state.healthClickCount = 0; }, 650);
+      if (this.state.healthClickCount >= 3) {
+        this.state.healthClickCount = 0;
+        this.openReviewer2Drawer();
+      }
+    });
+
+    const diceBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "🎲 Dice" });
+    setObsTip(diceBtn, "Serendipity Dice: pick 2 unlinked papers from opposite clusters for a Forced Collision research prompt");
+    diceBtn.addEventListener("click", () => this.triggerSerendipityDice());
+
+    const rev2Btn = rightGrp.createEl("button", { cls: "tct-btn", text: "🦉 Reviewer #2" });
+    setObsTip(rev2Btn, "Deterministic 6-metric Devil's Advocate methodological stress test (+ optional hostile referee AI)");
+    rev2Btn.addEventListener("click", () => this.openReviewer2Drawer());
+
+    const aiBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "✨ AI Synthesis" });
+    setObsTip(aiBtn, "Optional BYOK / Local Ollama synthesis for the active track (requires explicit confirmation)");
+    aiBtn.addEventListener("click", () => this.triggerOptionalAiSynthesis());
+
+    const expBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "📤 Export" });
+    setObsTip(expBtn, "Export Panoramic Mural (.excalidraw.md/.svg/.pdf), .base/.csv Matrix, Markdown Report, or Standalone HTML Brief");
+    expBtn.addEventListener("click", () => {
+      if (!this.state.corpus) return;
+      new ExportConstellationModal(this.app, this.plugin, this.state).open();
+    });
+
+    const helpBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "?" });
+    setObsTip(helpBtn, "How to Read Your Constellation & 60-Second Interactive Demo");
+    helpBtn.addEventListener("click", () => {
+      new HowToReadConstellationModal(this.app, this.plugin, () => {
+        this.loadCorpusBundle(Core.buildStarterDemoCorpus(), { notice: true });
+      }).open();
+    });
+
+    // 2. Sub-Toolbar: 9 True-Color Slot Filter Chips + Year Scrubber + Search
+    const sub = root.createDiv({ cls: "tct-subbar" });
+    this.slotChipsEl = sub.createDiv({ cls: "tct-slot-chips" });
+
+    const controlsRight = sub.createDiv({ cls: "tct-header-group" });
+    const scrubWrap = controlsRight.createDiv({ cls: "tct-scrubber-wrap" });
+    this.yearLabelEl = scrubWrap.createSpan({ text: "Year: All" });
+    this.yearInput = scrubWrap.createEl("input", { type: "range", cls: "tct-scrubber-input" });
+    setObsTip(this.yearInput, "Scrub publication year ceiling to watch knowledge gaps and paradigm drift evolve");
+    this.yearInput.addEventListener("input", () => {
+      this.state.yearMax = Number(this.yearInput.value);
+      this.yearLabelEl.textContent = `≤ ${this.state.yearMax}`;
+      this.drawCanvas();
+    });
+
+    this.searchInput = controlsRight.createEl("input", {
+      type: "search",
+      cls: "tct-search-input",
+      attr: { placeholder: "Filter papers or quotes..." },
+    });
+    this.searchInput.addEventListener("input", () => {
+      this.state.searchQuery = this.searchInput.value.trim().toLowerCase();
+      this.drawCanvas();
+      if (this.state.drawerMode === "overview") this.renderDrawer();
+    });
+
+    // 3. Split-Pane Interactive Body
+    const body = root.createDiv({ cls: "tct-body" });
+    const canvasPane = body.createDiv({ cls: "tct-canvas-pane" });
+    this.stageEl = canvasPane.createDiv({ cls: "tct-canvas-stage" });
+    this.canvasEl = this.stageEl.createEl("canvas", { cls: "tct-canvas" });
+    this.uvBannerEl = this.stageEl.createDiv({
+      cls: "tct-uv-banner is-hidden",
+      text: "🌌 UV Blacklight Active: Illuminating Uncited Invisible Lines Only",
+    });
+    this.canvasStatusEl = this.stageEl.createDiv({ cls: "tct-canvas-status", text: "Click any glowing edge or paper ring" });
+
+    const zoomBar = this.stageEl.createDiv({ cls: "tct-canvas-zoom" });
+    const zIn = zoomBar.createEl("button", { cls: "tct-btn tct-btn-sm", text: "+" });
+    const zOut = zoomBar.createEl("button", { cls: "tct-btn tct-btn-sm", text: "−" });
+    const zFit = zoomBar.createEl("button", { cls: "tct-btn tct-btn-sm", text: "Fit" });
+    setObsTip(zIn, "Zoom in");
+    setObsTip(zOut, "Zoom out");
+    setObsTip(zFit, "Reset zoom and pan");
+    zIn.addEventListener("click", () => { this.state.zoom = Math.min(3.5, this.state.zoom * 1.2); this.drawCanvas(); });
+    zOut.addEventListener("click", () => { this.state.zoom = Math.max(0.35, this.state.zoom / 1.2); this.drawCanvas(); });
+    zFit.addEventListener("click", () => { this.state.zoom = 1; this.state.panX = 0; this.state.panY = 0; this.drawCanvas(); });
+
+    this.legendBarEl = canvasPane.createDiv({ cls: "tct-legend-bar" });
+    this.drawerEl = body.createDiv({ cls: "tct-drawer" });
+
+    this.bindCanvasPointerEvents();
+    if (typeof ResizeObserver !== "undefined" && this.stageEl) {
+      this._resizeObserver = new ResizeObserver(() => this.drawCanvas());
+      this._resizeObserver.observe(this.stageEl);
+    }
+  }
+
+  loadCorpusBundle({ corpus, offlineGraph, activeProfiles = [] }, { notice = true } = {}) {
+    this.state.corpus = corpus;
+    this.state.offlineGraph = offlineGraph || Core.analyzeCorpusOffline(corpus, {
+      resolution: this.plugin.settings.louvainResolution,
+      excludeArchivalSlot8FromClaims: this.plugin.settings.excludeArchivalSlot8,
+    });
+    this.state.activeProfiles = activeProfiles.length ? activeProfiles : this.plugin.resolveActiveProfiles();
+    this.state.trackA = null;
+    this.state.trackB = null;
+    this.state.reviewer2Ai = null;
+    this.state.selectedEdgeId = null;
+    this.state.selectedSourceId = null;
+    this.state.serendipityRoll = null;
+    this.state.serendipityVisited = [];
+    this.state.drawerMode = "overview";
+    this.state.zoom = 1;
+    this.state.panX = 0;
+    this.state.panY = 0;
+
+    const yrs = (corpus.sources || []).map((s) => s.year).filter((y) => Number.isInteger(y));
+    const minY = yrs.length ? Math.min(...yrs) : 2020;
+    const maxY = yrs.length ? Math.max(...yrs) : new Date().getFullYear();
+    this.state.yearBounds = [minY, maxY];
+    this.state.yearMax = maxY;
+
+    this.state.layout = Core.computeConstellationLayout(corpus, this.state.offlineGraph, { width: 920, height: 580 });
+    this.renderAll();
+    if (notice) {
+      new Notice(`Constellation ready: ${corpus.sources.length} sources · ${corpus.atoms.length} verified atoms (${this.state.offlineGraph.communities.length} clusters)`);
+    }
+  }
+
+  setMode(mode) {
+    this.state.mode = mode === "epoche" ? "epoche" : "objective";
+    this.btnObj?.classList?.toggle("is-active", this.state.mode === "objective");
+    this.btnEpo?.classList?.toggle("is-active", this.state.mode === "epoche");
+    this.drawCanvas();
+    this.renderDrawer();
+  }
+
+  updateUvUi() {
+    const active = this.isUvActive();
+    this.uvBtn?.classList?.toggle("is-uv-on", active);
+    this.uvBannerEl?.classList?.toggle("is-hidden", !active);
+  }
+
+  renderAll() {
+    const c = this.state.corpus;
+    const g = this.state.offlineGraph;
+    if (!c || !g) return;
+
+    if (this.scopeBtn) this.scopeBtn.textContent = `📂 ${c.scopeLabel || "Corpus"}`;
+    if (this.healthBadge) {
+      const r2 = g.reviewer2;
+      this.healthBadge.textContent =
+        r2 && r2.fatalCount > 0 ? `⚠️ ${r2.fatalCount} Critique${r2.fatalCount === 1 ? "" : "s"}` : `✅ ${c.sources.length} Sources · ${c.atoms.length} Atoms`;
+    }
+
+    if (this.yearInput) {
+      this.yearInput.min = String(this.state.yearBounds[0]);
+      this.yearInput.max = String(this.state.yearBounds[1]);
+      this.yearInput.value = String(this.state.yearMax || this.state.yearBounds[1]);
+    }
+    if (this.yearLabelEl) this.yearLabelEl.textContent = `≤ ${this.state.yearMax}`;
+
+    this.renderSlotChips();
+    this.renderLegendBar();
+    this.updateUvUi();
+    this.drawCanvas();
+    this.renderDrawer();
+  }
+
+  renderSlotChips() {
+    if (!this.slotChipsEl || !this.state.corpus) return;
+    this.slotChipsEl.empty();
+    const slots = (this.state.corpus.taxonomy && this.state.corpus.taxonomy.slots) || Core.DEFAULT_SLOTS;
+
+    const allChip = this.slotChipsEl.createEl("button", {
+      cls: `tct-chip${!this.state.slotFilter ? " is-active" : ""}`,
+      text: "All Slots",
+    });
+    allChip.addEventListener("click", () => { this.state.slotFilter = ""; this.renderSlotChips(); this.drawCanvas(); });
+
+    for (const sl of slots) {
+      const cnt = (this.state.corpus.atoms || []).filter((a) => String(a.slotNum) === sl.num).length;
+      if (!cnt && sl.enabled === false) continue;
+      const chip = this.slotChipsEl.createEl("button", {
+        cls: `tct-chip${this.state.slotFilter === sl.num ? " is-active" : ""}`,
+      });
+      appendSwatchDot(chip, sl.hex);
+      chip.createSpan({ text: `${sl.name} (${cnt})` });
+      setObsTip(chip, `Filter papers containing Slot ${sl.num}: ${sl.label}`);
+      chip.addEventListener("click", () => {
+        this.state.slotFilter = this.state.slotFilter === sl.num ? "" : sl.num;
+        this.renderSlotChips();
+        this.drawCanvas();
+      });
+    }
+  }
+
+  renderLegendBar() {
+    if (!this.legendBarEl || !this.state.corpus) return;
+    this.legendBarEl.empty();
+    const left = this.legendBarEl.createDiv({ cls: "tct-legend-items" });
+    const edgesKey = [
+      ["#5FB236", "Converges"],
+      ["#F19837", "Contradicts / Friction"],
+      ["#E56EEE", "Gap→Finding"],
+      ["#FFD400", "Swanson A–B–C"],
+      ["#A855F7", "Maverick Orbit"],
+    ];
+    for (const [hex, lbl] of edgesKey) {
+      const it = left.createSpan({ cls: "tct-legend-item" });
+      appendSwatchDot(it, hex);
+      it.createSpan({ text: lbl });
+    }
+    const right = this.legendBarEl.createSpan({
+      text: `${this.state.offlineGraph.communities.length} Clusters · Q=${this.state.offlineGraph.modularity} · Hold Shift for UV`,
+    });
+    void right;
+  }
+
+  // ── Canvas Transform, Multi-Ring Drawing & Pointer Hit-Testing ────────────
+
+  getCanvasMetrics() {
+    const el = this.canvasEl;
+    const rect = el && typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : { width: 920, height: 580 };
+    const cssW = Math.max(300, Math.round(rect.width || 920));
+    const cssH = Math.max(240, Math.round(rect.height || 580));
+    const layout = this.state.layout || { width: 920, height: 580, nodes: [], clusters: [] };
+    const fitScale = Math.min(cssW / layout.width, cssH / layout.height) * 0.96;
+    const scale = fitScale * this.state.zoom;
+    const offX = cssW / 2 - (layout.width / 2) * scale + this.state.panX;
+    const offY = cssH / 2 - (layout.height / 2) * scale + this.state.panY;
+    return { cssW, cssH, scale, offX, offY };
+  }
+
+  worldToScreen(wx, wy, m) {
+    return [wx * m.scale + m.offX, wy * m.scale + m.offY];
+  }
+
+  screenToWorld(sx, sy, m) {
+    return [(sx - m.offX) / m.scale, (sy - m.offY) / m.scale];
+  }
+
+  getVisibleEdges() {
+    const g = this.state.offlineGraph;
+    if (!g) return [];
+    const mode = this.state.mode;
+    return (g.discoveryEdges || []).filter((e) => !Array.isArray(e.tracks) || e.tracks.includes(mode));
+  }
+
+  drawCanvas() {
+    const canvas = this.canvasEl;
+    if (!canvas || typeof canvas.getContext !== "function" || !this.state.corpus || !this.state.layout) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const m = this.getCanvasMetrics();
+    const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
+    canvas.width = Math.round(m.cssW * dpr);
+    canvas.height = Math.round(m.cssH * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const doc = getDoc(canvas);
+    const isDark = !doc || !doc.body || doc.body.classList.contains("theme-dark") || !doc.body.classList.contains("theme-light");
+    const bg = isDark ? "#0d111a" : "#f7f6f1";
+    const cardFill = isDark ? "#182032" : "#ffffff";
+    const fgText = isDark ? "#e2e8f0" : "#0f172a";
+    const mutedText = isDark ? "#94a3b8" : "#475569";
+    const uv = this.isUvActive();
+
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, m.cssW, m.cssH);
+
+    // Subtle UV ultraviolet radial vignette when UV Blacklight is active
+    if (uv) {
+      const grad = ctx.createRadialGradient(m.cssW / 2, m.cssH / 2, 40, m.cssW / 2, m.cssH / 2, Math.max(m.cssW, m.cssH) * 0.7);
+      grad.addColorStop(0, isDark ? "rgba(109, 40, 217, 0.16)" : "rgba(109, 40, 217, 0.08)");
+      grad.addColorStop(1, "rgba(109, 40, 217, 0.02)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, m.cssW, m.cssH);
+    }
+
+    const { corpus, offlineGraph, layout } = this.state;
+    const slots = (corpus.taxonomy && corpus.taxonomy.slots) || Core.DEFAULT_SLOTS;
+    const srcById = new Map(corpus.sources.map((s) => [s.sourceId, s]));
+    const nodeById = new Map(layout.nodes.map((n) => [n.sourceId, n]));
+    const clusterColors = ["#38BDF8", "#34D399", "#C084FC", "#FBBF24", "#FB7185", "#2DD4BF"];
+
+    const sourcePassesFilter = (s) => {
+      if (!s) return false;
+      if (this.state.yearMax != null && s.year != null && s.year > this.state.yearMax) return false;
+      if (this.state.slotFilter && !((s.slotCounts && s.slotCounts[this.state.slotFilter]) > 0)) return false;
+      if (this.state.searchQuery) {
+        const q = this.state.searchQuery;
+        const hay = `${s.displayAuthorYear} ${s.title} ${s.citekey}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    };
+
+    const objHitSet = new Set();
+    if (this.state.mode === "objective") {
+      for (const a of corpus.atoms) {
+        if (a.objectiveLinks && a.objectiveLinks.length) objHitSet.add(a.sourceId);
+      }
+      for (const cell of this.state.trackA?.evidenceMatrix || []) objHitSet.add(cell.sourceId);
+    }
+
+    // 1. Cluster Aura Hulls
+    for (const c of layout.clusters || []) {
+      const [sx, sy] = this.worldToScreen(c.x, c.y, m);
+      const col = clusterColors[c.index % clusterColors.length];
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(sx, sy, Math.max(36, c.radius * m.scale), 0, Math.PI * 2);
+      ctx.fillStyle = isDark ? "rgba(56, 189, 248, 0.04)" : "rgba(37, 99, 235, 0.04)";
+      ctx.fill();
+      ctx.setLineDash([4, 5]);
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = uv ? 0.14 : 0.25;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.globalAlpha = uv ? 0.35 : 0.72;
+      ctx.fillStyle = mutedText;
+      ctx.font = "600 11px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(c.label.slice(0, 38), sx, sy - Math.max(36, c.radius * m.scale) - 6);
+      ctx.restore();
+    }
+
+    // 2. Curved Discovery Edges
+    const edges = this.getVisibleEdges();
+    for (const e of edges) {
+      const nA = nodeById.get(e.sourceA);
+      const nB = nodeById.get(e.sourceB);
+      if (!nA || !nB) continue;
+      const visA = sourcePassesFilter(srcById.get(e.sourceA));
+      const visB = sourcePassesFilter(srcById.get(e.sourceB));
+      const gram = Core.EDGE_VISUAL_GRAMMAR[e.kind] || Core.EDGE_VISUAL_GRAMMAR.converges;
+      const selected = this.state.selectedEdgeId === e.edgeId;
+
+      const [x1, y1] = this.worldToScreen(nA.x, nA.y, m);
+      const [x2, y2] = this.worldToScreen(nB.x, nB.y, m);
+      const curveLift = e.kind === "swanson-abc" ? -34 : e.kind === "gap-resolved" || e.kind === "gap-partial" ? 26 : e.kind === "contradicts" || e.kind === "friction" ? -20 : 8;
+      const cx = (x1 + x2) / 2;
+      const cy = (y1 + y2) / 2 + curveLift * m.scale;
+
+      let alpha = gram.alpha;
+      if (uv) alpha = e.isInvisible ? 1.0 : 0.05;
+      if (!visA || !visB) alpha *= 0.2;
+      if (selected) alpha = 1.0;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (gram.colorTo) {
+        const lg = ctx.createLinearGradient(x1, y1, x2, y2);
+        lg.addColorStop(0, gram.color);
+        lg.addColorStop(1, gram.colorTo);
+        ctx.strokeStyle = lg;
+      } else {
+        ctx.strokeStyle = gram.color;
+      }
+      ctx.lineWidth = (selected ? gram.width + 1.6 : gram.width) * Math.max(0.8, Math.min(1.4, m.scale));
+      ctx.setLineDash(gram.dash || []);
+      if ((uv && e.isInvisible) || e.kind === "swanson-abc" || selected) {
+        ctx.shadowColor = gram.color;
+        ctx.shadowBlur = uv ? 12 : 7;
+      }
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo(cx, cy, x2, y2);
+      ctx.stroke();
+
+      // Floating midpoint pill on UV / selected / Swanson
+      if ((uv && e.isInvisible) || selected || e.kind === "swanson-abc") {
+        const mx = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
+        const my = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
+        const pillLabel = e.pivotB ? e.pivotB.slice(0, 20) : gram.badge;
+        if (pillLabel) {
+          ctx.shadowBlur = 0;
+          ctx.setLineDash([]);
+          ctx.font = "700 10.5px Inter, sans-serif";
+          const tw = ctx.measureText(pillLabel).width + 12;
+          ctx.fillStyle = isDark ? "#111724" : "#ffffff";
+          ctx.strokeStyle = gram.color;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.roundRect ? ctx.roundRect(mx - tw / 2, my - 9, tw, 18, 9) : ctx.rect(mx - tw / 2, my - 9, tw, 18);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = isDark ? "#f8fafc" : "#0f172a";
+          ctx.textAlign = "center";
+          ctx.fillText(pillLabel, mx, my + 3.5);
+        }
+      }
+      ctx.restore();
+    }
+
+    // 2b. Serendipity Forced Collision Electric-Violet Arc
+    if (this.state.serendipityRoll) {
+      const nA = nodeById.get(this.state.serendipityRoll.sourceA);
+      const nB = nodeById.get(this.state.serendipityRoll.sourceB);
+      if (nA && nB) {
+        const [x1, y1] = this.worldToScreen(nA.x, nA.y, m);
+        const [x2, y2] = this.worldToScreen(nB.x, nB.y, m);
+        ctx.save();
+        ctx.strokeStyle = "#C084FC";
+        ctx.lineWidth = 3.2;
+        ctx.setLineDash([8, 5]);
+        ctx.shadowColor = "#A855F7";
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.quadraticCurveTo((x1 + x2) / 2, (y1 + y2) / 2 - 42, x2, y2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 3. Multi-Ring Taxonomy Paper Nodes
+    for (const n of layout.nodes) {
+      const s = srcById.get(n.sourceId);
+      if (!s) continue;
+      const [sx, sy] = this.worldToScreen(n.x, n.y, m);
+      const rIn = n.rIn * Math.max(0.75, Math.min(1.35, m.scale));
+      const passes = sourcePassesFilter(s);
+      const objMatched = this.state.mode !== "objective" || objHitSet.size === 0 || objHitSet.has(s.sourceId);
+      const isSelected = this.state.selectedSourceId === s.sourceId;
+
+      ctx.save();
+      ctx.globalAlpha = !passes ? 0.16 : !objMatched ? 0.5 : 1.0;
+
+      // Objective Corona (Track A)
+      if (this.state.mode === "objective" && objHitSet.has(s.sourceId)) {
+        const profCol = (this.state.activeProfiles[0] && this.state.activeProfiles[0].color) || "#FFD400";
+        ctx.beginPath();
+        ctx.arc(sx, sy, rIn + 10.5, 0, Math.PI * 2);
+        ctx.strokeStyle = profCol;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+
+      // Dashed Violet Maverick Orbit
+      if (n.isMaverick) {
+        ctx.beginPath();
+        ctx.setLineDash([3, 3]);
+        ctx.arc(sx, sy, rIn + 12.5, 0, Math.PI * 2);
+        ctx.strokeStyle = "#A855F7";
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Outer 9-Slot True-Color Proportional Donut Ring
+      const tot = Math.max(1, s.totalAtoms || 0);
+      const nonZeroSlots = slots.filter((sl) => (s.slotCounts && s.slotCounts[sl.num]) > 0);
+      const gapRad = nonZeroSlots.length >= 2 ? 0.035 : 0;
+      let startAng = -Math.PI / 2;
+      const rRing = rIn + 5;
+      for (const sl of nonZeroSlots) {
+        const share = (s.slotCounts[sl.num] || 0) / tot;
+        const sweep = Math.max(0.06, share * Math.PI * 2 - gapRad);
+        ctx.beginPath();
+        ctx.arc(sx, sy, rRing, startAng, startAng + sweep);
+        ctx.strokeStyle = sl.hex;
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        if (!isDark && sl.hex === "#FFFFFF") {
+          ctx.beginPath();
+          ctx.arc(sx, sy, rRing + 2.5, startAng, startAng + sweep);
+          ctx.strokeStyle = "#64748B";
+          ctx.lineWidth = 0.75;
+          ctx.stroke();
+        }
+        startAng += share * Math.PI * 2;
+      }
+
+      // Inner Core Circle
+      ctx.beginPath();
+      ctx.arc(sx, sy, rIn, 0, Math.PI * 2);
+      ctx.fillStyle = cardFill;
+      ctx.fill();
+      ctx.strokeStyle = isSelected ? "#38BDF8" : (isDark ? "#475569" : "#94A3B8");
+      ctx.lineWidth = isSelected ? 2.6 : 1.3;
+      ctx.stroke();
+
+      // Center Glyph: Broker Star / Meta Balance / Atom Count
+      ctx.fillStyle = fgText;
+      ctx.font = "700 11px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const glyph = n.isBroker ? "★" : s.methodProfile?.isMetaOrReview ? "⚖" : String(s.totalAtoms || 0);
+      ctx.fillText(glyph, sx, sy);
+
+      // Node Author (Year) Label
+      ctx.fillStyle = fgText;
+      ctx.font = "600 11.5px Inter, sans-serif";
+      ctx.textBaseline = "top";
+      ctx.fillText(n.label, sx, sy + rIn + 14);
+      ctx.restore();
+    }
+    void offlineGraph;
+  }
+
+  hitTestCanvas(clientX, clientY) {
+    const rect = this.canvasEl.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const m = this.getCanvasMetrics();
+    const layout = this.state.layout;
+    if (!layout) return null;
+
+    // 1. Check Paper Nodes first
+    for (let i = layout.nodes.length - 1; i >= 0; i--) {
+      const n = layout.nodes[i];
+      const [nx, ny] = this.worldToScreen(n.x, n.y, m);
+      if (Math.hypot(sx - nx, sy - ny) <= n.outerR * Math.max(0.8, m.scale) + 5) {
+        return { kind: "node", node: n };
+      }
+    }
+
+    // 2. Check Quadratic Bezier Discovery Edges
+    const nodeById = new Map(layout.nodes.map((n) => [n.sourceId, n]));
+    const edges = this.getVisibleEdges();
+    let bestEdge = null;
+    let bestDist = 11;
+    for (const e of edges) {
+      if (this.isUvActive() && !e.isInvisible) continue;
+      const nA = nodeById.get(e.sourceA);
+      const nB = nodeById.get(e.sourceB);
+      if (!nA || !nB) continue;
+      const [x1, y1] = this.worldToScreen(nA.x, nA.y, m);
+      const [x2, y2] = this.worldToScreen(nB.x, nB.y, m);
+      const curveLift = e.kind === "swanson-abc" ? -34 : e.kind === "gap-resolved" || e.kind === "gap-partial" ? 26 : e.kind === "contradicts" || e.kind === "friction" ? -20 : 8;
+      const cx = (x1 + x2) / 2;
+      const cy = (y1 + y2) / 2 + curveLift * m.scale;
+
+      for (let step = 1; step <= 16; step++) {
+        const t = step / 17;
+        const bx = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * cx + t * t * x2;
+        const by = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * cy + t * t * y2;
+        const d = Math.hypot(sx - bx, sy - by);
+        if (d < bestDist) {
+          bestDist = d;
+          bestEdge = e;
+        }
+      }
+    }
+    if (bestEdge) return { kind: "edge", edge: bestEdge };
+    return null;
+  }
+
+  bindCanvasPointerEvents() {
+    const c = this.canvasEl;
+    if (!c || typeof c.addEventListener !== "function") return;
+    let moved = false;
+
+    c.addEventListener("mousedown", (ev) => {
+      moved = false;
+      const hit = this.hitTestCanvas(ev.clientX, ev.clientY);
+      this.state.dragStart = { x: ev.clientX, y: ev.clientY, panX: this.state.panX, panY: this.state.panY };
+      if (hit && hit.kind === "node") {
+        this.state.dragNodeId = hit.node.sourceId;
+        c.classList.add("is-dragging");
+      } else {
+        this.state.isPanning = true;
+        c.classList.add("is-dragging");
+      }
+    });
+
+    c.addEventListener("mousemove", (ev) => {
+      if (this.state.dragNodeId && this.state.layout) {
+        const m = this.getCanvasMetrics();
+        const rect = c.getBoundingClientRect();
+        const [wx, wy] = this.screenToWorld(ev.clientX - rect.left, ev.clientY - rect.top, m);
+        const node = this.state.layout.nodes.find((n) => n.sourceId === this.state.dragNodeId);
+        if (node) {
+          node.x = wx;
+          node.y = wy;
+          moved = true;
+          this.drawCanvas();
+        }
+      } else if (this.state.isPanning && this.state.dragStart) {
+        const dx = ev.clientX - this.state.dragStart.x;
+        const dy = ev.clientY - this.state.dragStart.y;
+        if (Math.hypot(dx, dy) > 3) moved = true;
+        this.state.panX = this.state.dragStart.panX + dx;
+        this.state.panY = this.state.dragStart.panY + dy;
+        this.drawCanvas();
+      } else {
+        const hit = this.hitTestCanvas(ev.clientX, ev.clientY);
+        if (this.canvasStatusEl) {
+          this.canvasStatusEl.textContent = hit
+            ? hit.kind === "node"
+              ? `Paper: ${hit.node.label} (click to inspect coded passages)`
+              : `Edge: ${hit.edge.title} (click for Dual-Quote Provenance)`
+            : "Click any glowing edge or paper ring · Hold Shift for UV Blacklight";
+        }
+      }
+    });
+
+    const endDrag = (ev) => {
+      c.classList.remove("is-dragging");
+      const wasMoved = moved;
+      this.state.dragNodeId = null;
+      this.state.isPanning = false;
+      this.state.dragStart = null;
+      if (!wasMoved && ev && ev.type === "mouseup") {
+        const hit = this.hitTestCanvas(ev.clientX, ev.clientY);
+        if (hit && hit.kind === "node") {
+          this.state.selectedSourceId = hit.node.sourceId;
+          this.state.selectedEdgeId = null;
+          this.state.drawerMode = "node";
+          this.drawCanvas();
+          this.renderDrawer();
+        } else if (hit && hit.kind === "edge") {
+          this.state.selectedEdgeId = hit.edge.edgeId;
+          this.state.selectedSourceId = null;
+          this.state.drawerMode = "edge";
+          this.drawCanvas();
+          this.renderDrawer();
+        } else {
+          this.state.selectedEdgeId = null;
+          this.state.selectedSourceId = null;
+          this.state.drawerMode = "overview";
+          this.drawCanvas();
+          this.renderDrawer();
+        }
+      }
+    };
+    c.addEventListener("mouseup", endDrag);
+    c.addEventListener("mouseleave", endDrag);
+    c.addEventListener("wheel", (ev) => {
+      ev.preventDefault();
+      const factor = ev.deltaY < 0 ? 1.12 : 0.89;
+      this.state.zoom = Math.max(0.35, Math.min(3.5, this.state.zoom * factor));
+      this.drawCanvas();
+    }, { passive: false });
+  }
+
+  // ── Signature Interactive Actions: Serendipity, Reviewer #2, Optional AI ──
+
+  triggerSerendipityDice() {
+    if (!this.state.corpus || !this.state.offlineGraph) return;
+    this.state.serendipitySeed++;
+    const roll = Core.rollSerendipityCollision(this.state.corpus, this.state.offlineGraph, {
+      seed: this.state.serendipitySeed * 1337,
+      visitedPairs: this.state.serendipityVisited,
+    });
+    if (!roll) {
+      new Notice("Need at least 2 unlinked papers to roll Serendipity Dice.");
+      return;
+    }
+    this.state.serendipityRoll = roll;
+    this.state.serendipityVisited.push(roll.pairKey);
+    if (this.state.serendipityVisited.length > 20) this.state.serendipityVisited.shift();
+    this.state.drawerMode = "serendipity";
+    this.drawCanvas();
+    this.renderDrawer();
+  }
+
+  openReviewer2Drawer() {
+    this.state.drawerMode = "reviewer2";
+    this.renderDrawer();
+  }
+
+  async triggerOptionalAiSynthesis() {
+    if (!this.state.corpus || !this.state.offlineGraph) return;
+    const cfg = await this.plugin.resolveLlmConfig();
+    if (!Core.isLocalLLM(cfg) && !cfg.apiKey) {
+      new Notice("Configure a BYOK API key (Gemini/Claude/OpenAI) or Local Ollama in Settings (auto-inherited from Taxonomy PDF Triage if installed).");
+      return;
+    }
+    const isEpoche = this.state.mode === "epoche";
+    const promptObj = isEpoche
+      ? Core.buildTrackBEpochePrompt({
+          corpus: Core.stripObjectivesForEpoche(this.state.corpus),
+          offlineGraph: this.state.offlineGraph,
+          llmConfig: cfg,
+        })
+      : Core.buildTrackASynthesisPrompt({
+          corpus: this.state.corpus,
+          offlineGraph: this.state.offlineGraph,
+          activeProfiles: this.state.activeProfiles,
+          llmConfig: cfg,
+        });
+
+    const endpoint = cfg.provider === "openai" ? cfg.openaiBaseURL || cfg.baseURL : cfg.provider === "anthropic" ? "https://api.anthropic.com" : "https://generativelanguage.googleapis.com";
+    new ConfirmLLMSynthesisModal(this.app, {
+      providerLabel: `${cfg.provider} (${cfg.model})`,
+      endpoint,
+      trackLabel: isEpoche ? "Track B: Epoché Blind-Spot" : "Track A: Objective-Guided",
+      atomCount: promptObj.packet.atoms.length,
+      charCount: promptObj.packet.usedChars,
+      onConfirm: async () => {
+        const notice = new Notice(`Running ${isEpoche ? "Track B Epoché" : "Track A"} verified synthesis...`, 0);
+        try {
+          const raw = await Core.callLLM(cfg, promptObj, httpObsidian);
+          if (isEpoche) {
+            this.state.trackB = Core.verifyTrackBResponse(raw, this.state.corpus, this.state.offlineGraph);
+            new Notice(`Track B complete: ${this.state.trackB.emergentBridgeHypotheses.length} bridges, ${this.state.trackB.dialecticalTensions.length} tensions (${this.state.trackB.diagnostics.droppedUngroundedCount} ungrounded dropped).`);
+          } else {
+            this.state.trackA = Core.verifyTrackAResponse(raw, this.state.corpus, this.state.activeProfiles, this.state.offlineGraph);
+            new Notice(`Track A complete: ${this.state.trackA.evidenceMatrix.length} matrix cells, ${this.state.trackA.contradictions.length} clashes verified.`);
+          }
+          this.renderAll();
+        } catch (err) {
+          new Notice(`AI synthesis failed: ${err && err.message ? err.message : String(err)}`);
+        } finally {
+          notice.hide();
+        }
+      },
+    }).open();
+  }
+
+  // ── Right Dual-Quote Provenance Drawer Rendering ──────────────────────────
+
+  renderQuoteCard(parent, atom, source) {
+    const card = parent.createDiv({ cls: "tct-card tct-quote-card" });
+    setCssVar(card, "--tct-slot-border", atom.slotHex || "#2ea8e5");
+    const meta = card.createDiv({ cls: "tct-quote-meta" });
+    const left = meta.createSpan({ cls: "tct-legend-item" });
+    appendSwatchDot(left, atom.slotHex);
+    left.createEl("strong", { text: `${atom.slotName} · ${source ? source.displayAuthorYear : atom.citekey}` });
+    const mp = source && source.methodProfile;
+    meta.createSpan({
+      text: `${mp ? `${mp.designClass}${mp.sampleN ? ` (N=${mp.sampleN})` : ""}` : ""}${atom.pageLabel ? ` · p. ${atom.pageLabel}` : ""}`,
+    });
+
+    // Verbatim quote (underlining anchorSubphrase cleanly with border-bottom class, never text-decoration)
+    const qEl = card.createDiv({ cls: "tct-quote-text" });
+    const q = atom.verbatimQuote || "";
+    const sub = atom.anchorSubphrase || "";
+    const idx = sub ? q.indexOf(sub) : -1;
+    if (idx >= 0) {
+      qEl.appendText(`"${q.slice(0, idx)}`);
+      const hi = qEl.createSpan({ cls: "tct-anchor-hl", text: sub });
+      setCssVar(hi, "--tct-slot-border", atom.slotHex);
+      qEl.appendText(`${q.slice(idx + sub.length)}"`);
+    } else {
+      qEl.textContent = `"${q}"`;
+    }
+
+    if (atom.aiRationale || atom.userComment) {
+      card.createDiv({
+        cls: "setting-item-description",
+        text: [atom.userComment ? `Note: ${atom.userComment}` : "", atom.aiRationale ? `[AI] ${atom.aiRationale}` : ""].filter(Boolean).join(" · "),
+      });
+    }
+
+    // Attached Intra-Paper Author Caveat (Guard 5b)
+    if (atom.qualifyingAtomIds && atom.qualifyingAtomIds.length && this.state.corpus) {
+      const cavAtom = this.state.corpus.atoms.find((a) => a.atomId === atom.qualifyingAtomIds[0]);
+      if (cavAtom) {
+        const cav = card.createDiv({ cls: "tct-caveat-box" });
+        cav.createEl("strong", { text: `⚠️ Author Caveat Attached (p. ${cavAtom.pageLabel || "?"}): ` });
+        cav.appendText(`"${cavAtom.verbatimQuote}"`);
+      }
+    }
+
+    // Unbroken Dual Jump Buttons ([📄 Open PDF] + [📝 Open Note])
+    const actions = card.createDiv({ cls: "tct-card-actions" });
+    const pdfUri = (this.plugin.settings.preferZotFlowLinks && atom.backlinks?.zotflowUri) || atom.backlinks?.zoteroPdfUri;
+    if (pdfUri) {
+      const pdfBtn = actions.createEl("button", { cls: "tct-btn tct-btn-sm", text: `📄 Open PDF${atom.pageLabel ? ` (p. ${atom.pageLabel})` : ""}` });
+      setObsTip(pdfBtn, `Jump directly to highlighted annotation: ${pdfUri}`);
+      pdfBtn.addEventListener("click", () => this.plugin.openExternalUri(pdfUri));
+    }
+    if (atom.locator?.notePath) {
+      const noteBtn = actions.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📝 Open Note" });
+      setObsTip(noteBtn, `Open ${atom.locator.notePath}${atom.locator.lineStart ? ` at line ${atom.locator.lineStart}` : ""}`);
+      noteBtn.addEventListener("click", () => this.plugin.openNoteAtAtom(atom));
+    }
+  }
+
+  renderDrawer() {
+    const el = this.drawerEl;
+    if (!el || !this.state.corpus || !this.state.offlineGraph) return;
+    el.empty();
+
+    const { corpus, offlineGraph } = this.state;
+    const srcById = new Map(corpus.sources.map((s) => [s.sourceId, s]));
+    const atomById = new Map(corpus.atoms.map((a) => [a.atomId, a]));
+
+    // ── MODE 1: EDGE SELECTED (Dual-Quote Provenance Inspector) ──
+    if (this.state.drawerMode === "edge" && this.state.selectedEdgeId) {
+      const edge = (offlineGraph.discoveryEdges || []).find((e) => e.edgeId === this.state.selectedEdgeId);
+      if (edge) {
+        const head = el.createDiv({ cls: "tct-drawer-head" });
+        head.createEl("h3", { cls: "tct-drawer-title", text: edge.title });
+        head.createSpan({ cls: "tct-pill", text: edge.isInvisible ? "Invisible Line" : "Cited" });
+
+        // Methodological & Temporal Guard Chips
+        const chips = el.createDiv({ cls: "tct-header-group" });
+        if (edge.parity && edge.parity.badge) chips.createSpan({ cls: "tct-pill is-warn", text: edge.parity.badge });
+        if (edge.temporal && edge.temporal.badge) chips.createSpan({ cls: "tct-pill is-warn", text: edge.temporal.badge });
+        if (edge.jingleWarning) chips.createSpan({ cls: "tct-pill is-warn", text: `⚠️ Term Polysemy Check ("${edge.pivotB}")` });
+
+        // "Why Flat Embeddings Miss This" strip
+        const contrast = el.createDiv({ cls: "tct-contrast-strip" });
+        contrast.createEl("strong", { text: "Why Flat Embeddings Miss This: " });
+        contrast.appendText(
+          edge.kind === "contradicts" || edge.kind === "friction"
+            ? "Cosine similarity groups both papers together under shared topic words without detecting opposite epistemic polarity or comparing Slot 6 Methods."
+            : edge.kind === "swanson-abc"
+            ? `Zero shared citations between clusters—offline Louvain + Swanson A-B-C uncovers shared pivot "${edge.pivotB}" linking "${edge.constructA}" and "${edge.constructC}".`
+            : edge.kind === "gap-resolved" || edge.kind === "gap-partial"
+            ? "Explicitly pairs an earlier Slot 7 Knowledge Gap against a newer Slot 4 Empirical Finding while enforcing chronological DAG order."
+            : edge.summary
+        );
+
+        const atomA = edge.atomIdA ? atomById.get(edge.atomIdA) : null;
+        const atomB = edge.atomIdB ? atomById.get(edge.atomIdB) : null;
+        const srcA = srcById.get(edge.sourceA);
+        const srcB = srcById.get(edge.sourceB);
+        if (atomA) this.renderQuoteCard(el, atomA, srcA);
+        if (atomB) this.renderQuoteCard(el, atomB, srcB);
+
+        // Expandable Slot 6 Methodological Comparison Block
+        if (srcA && srcB) {
+          const det = el.createEl("details", { cls: "tct-card" });
+          if (edge.kind === "contradicts" || edge.kind === "friction") det.open = true;
+          const sum = det.createEl("summary");
+          appendSwatchDot(sum, "#9956BE");
+          sum.appendText(" Slot 6 Methodological Comparison");
+          det.createDiv({
+            cls: "setting-item-description",
+            text: `${srcA.displayAuthorYear}: ${srcA.methodProfile?.paradigm} · ${srcA.methodProfile?.designClass}${srcA.methodProfile?.sampleN ? ` (N=${srcA.methodProfile.sampleN})` : ""}`,
+          });
+          det.createDiv({
+            cls: "setting-item-description",
+            text: `${srcB.displayAuthorYear}: ${srcB.methodProfile?.paradigm} · ${srcB.methodProfile?.designClass}${srcB.methodProfile?.sampleN ? ` (N=${srcB.methodProfile.sampleN})` : ""}`,
+          });
+        }
+
+        // 1-Click Action Bar
+        const bar = el.createDiv({ cls: "tct-card-actions" });
+        const insBtn = bar.createEl("button", { cls: "tct-btn tct-btn-sm is-primary", text: "📌 Insert Dialectical Pair" });
+        insBtn.addEventListener("click", () => this.plugin.insertDialecticalPairInActiveNote(edge, corpus));
+
+        const hydBtn = bar.createEl("button", { cls: "tct-btn tct-btn-sm", text: "⚓ Persist ^block Anchors" });
+        hydBtn.addEventListener("click", () => this.plugin.hydrateAtomsInVault([atomA, atomB].filter(Boolean)));
+
+        const relBtn = bar.createEl("button", { cls: "tct-btn tct-btn-sm", text: "🔗 Zotero dc:relation" });
+        relBtn.addEventListener("click", () => this.plugin.linkZoteroDcRelation(srcA, srcB));
+
+        const copyBtn = bar.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📋 Copy APA Pair" });
+        copyBtn.addEventListener("click", async () => {
+          const txt = Core.formatDialecticalPairCalloutMD(edge, corpus);
+          await this.plugin.copyToClipboard(txt);
+          new Notice("Copied dual-quote APA dialectical pair callout to clipboard.");
+        });
+        return;
+      }
+    }
+
+    // ── MODE 2: PAPER NODE SELECTED ──
+    if (this.state.drawerMode === "node" && this.state.selectedSourceId) {
+      const s = srcById.get(this.state.selectedSourceId);
+      if (s) {
+        const sm = offlineGraph.sourceMetrics[s.sourceId] || {};
+        const head = el.createDiv({ cls: "tct-drawer-head" });
+        head.createEl("h3", { cls: "tct-drawer-title", text: s.displayAuthorYear });
+        if (sm.isMaverick) head.createSpan({ cls: "tct-pill is-warn", text: "👻 Maverick" });
+        else if (sm.isBroker) head.createSpan({ cls: "tct-pill is-good", text: "★ Broker" });
+
+        const info = el.createDiv({ cls: "tct-card" });
+        info.createEl("strong", { text: s.title });
+        info.createDiv({
+          cls: "setting-item-description",
+          text: `${s.methodProfile?.paradigm || ""} · ${s.methodProfile?.designClass || ""}${s.methodProfile?.sampleN ? ` (N=${s.methodProfile.sampleN})` : ""} · Betweenness ${sm.betweenness || 0} · Maverick ${sm.maverickScore || 0}`,
+        });
+        if (s.mergedVariantIds && s.mergedVariantIds.length) {
+          info.createSpan({ cls: "tct-pill", text: `📄 +${s.mergedVariantIds.length} Preprint Merged` });
+        }
+        const acts = info.createDiv({ cls: "tct-card-actions" });
+        if (s.obsidian?.primaryNotePath) {
+          const b = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📝 Open Note" });
+          b.addEventListener("click", () => this.plugin.openVaultPath(s.obsidian.primaryNotePath));
+        }
+        if (s.zotero?.parentKey) {
+          const b = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📚 Open in Zotero" });
+          b.addEventListener("click", () => this.plugin.openExternalUri(`zotero://select/${s.zotero.libPath || "library"}/items/${s.zotero.parentKey}`));
+        }
+        if (s.obsidian?.visualBookPaths?.length) {
+          const b = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "🎨 Visual Book" });
+          b.addEventListener("click", () => this.plugin.openVaultPath(s.obsidian.visualBookPaths[0]));
+        }
+
+        const myAtoms = corpus.atoms.filter((a) => a.sourceId === s.sourceId);
+        for (const a of myAtoms) this.renderQuoteCard(el, a, s);
+        return;
+      }
+    }
+
+    // ── MODE 3: SERENDIPITY DICE FORCED COLLISION ──
+    if (this.state.drawerMode === "serendipity" && this.state.serendipityRoll) {
+      const roll = this.state.serendipityRoll;
+      const head = el.createDiv({ cls: "tct-drawer-head" });
+      head.createEl("h3", { cls: "tct-drawer-title", text: `🎲 ${roll.promptTitle}` });
+      head.createSpan({ cls: "tct-pill", text: roll.crossCluster ? "Cross-Cluster" : "Uncited Pair" });
+
+      const box = el.createDiv({ cls: "tct-contrast-strip" });
+      box.createEl("strong", { text: "Forced-Collision Prompt: " });
+      box.appendText(roll.provocation);
+
+      const atomA = atomById.get(roll.atomIdA);
+      const atomB = atomById.get(roll.atomIdB);
+      if (atomA) this.renderQuoteCard(el, atomA, srcById.get(roll.sourceA));
+      if (atomB) this.renderQuoteCard(el, atomB, srcById.get(roll.sourceB));
+
+      const acts = el.createDiv({ cls: "tct-card-actions" });
+      const saveObjBtn = acts.createEl("button", { cls: "tct-btn tct-btn-sm is-primary", text: "🎯 Save as Research Objective" });
+      saveObjBtn.addEventListener("click", () => this.plugin.saveCollisionAsResearchObjective(roll, corpus, this));
+
+      const rollAgain = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "🎲 Roll Another Pair" });
+      rollAgain.addEventListener("click", () => this.triggerSerendipityDice());
+      return;
+    }
+
+    // ── MODE 4: REVIEWER #2 STRESS-TEST PANEL ──
+    if (this.state.drawerMode === "reviewer2") {
+      const rev2 = offlineGraph.reviewer2 || Core.runReviewer2DeterministicAudit(corpus, offlineGraph);
+      const head = el.createDiv({ cls: "tct-drawer-head" });
+      head.createEl("h3", { cls: "tct-drawer-title", text: "🦉 Reviewer #2 Stress-Test" });
+      head.createSpan({
+        cls: `tct-pill ${rev2.fatalCount ? "is-fatal" : rev2.vulnerableCount ? "is-warn" : "is-good"}`,
+        text: rev2.overallStatus.toUpperCase(),
+      });
+
+      for (const m of rev2.metrics || []) {
+        const card = el.createDiv({ cls: "tct-card" });
+        const row = card.createDiv({ cls: "tct-quote-meta" });
+        const dotHex = m.severity === "fatal" ? "#FF6666" : m.severity === "vulnerable" ? "#F59E0B" : "#5FB236";
+        const left = row.createSpan({ cls: "tct-legend-item" });
+        appendSwatchDot(left, dotHex);
+        left.createEl("strong", { text: m.name });
+        row.createSpan({ cls: `tct-pill ${m.severity === "fatal" ? "is-fatal" : m.severity === "vulnerable" ? "is-warn" : "is-good"}`, text: `${m.severity} (${m.value})` });
+        card.createDiv({ cls: "tct-quote-text", text: m.commentary });
+      }
+
+      const acts = el.createDiv({ cls: "tct-card-actions" });
+      const aiRefBtn = acts.createEl("button", { cls: "tct-btn tct-btn-sm is-primary", text: "🔥 Hostile Referee AI Q&A" });
+      aiRefBtn.addEventListener("click", () => this.runReviewer2Ai());
+      const expRefBtn = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📄 Export Referee Audit (.md)" });
+      expRefBtn.addEventListener("click", () => this.plugin.exportSynthesisReportMarkdown(this.state));
+
+      if (this.state.reviewer2Ai && this.state.reviewer2Ai.questions.length) {
+        el.createEl("h4", { text: `AI Referee Verdict: ${this.state.reviewer2Ai.overallVerdict}` });
+        for (const q of this.state.reviewer2Ai.questions) {
+          const qCard = el.createDiv({ cls: "tct-card" });
+          qCard.createEl("strong", { text: q.question });
+          qCard.createDiv({ cls: "setting-item-description", text: `Fortification: ${q.fortificationAction}` });
+        }
+      }
+      return;
+    }
+
+    // ── MODE 5: DEFAULT CORPUS OVERVIEW & TOP DISCOVERIES ──
+    const head = el.createDiv({ cls: "tct-drawer-head" });
+    head.createEl("h3", {
+      cls: "tct-drawer-title",
+      text: this.state.mode === "objective" ? "🎯 Track A: Corpus Overview" : "🔭 Track B: Epoché Discoveries",
+    });
+    head.createSpan({ cls: "tct-pill", text: `${corpus.sources.length} Papers` });
+
+    // Saturation / Gap Summary Card
+    const resolvedGaps = offlineGraph.gapMatches.filter((g) => g.status === "resolved").length;
+    const partialGaps = offlineGraph.gapMatches.filter((g) => g.status === "partially-resolved").length;
+    const openGaps = offlineGraph.gapMatches.filter((g) => g.status === "persistent-open-frontier").length;
+    const statCard = el.createDiv({ cls: "tct-card" });
+    statCard.createEl("strong", { text: "Epistemic Diagnostics (100% Offline)" });
+    statCard.createDiv({
+      cls: "setting-item-description",
+      text: `Gaps: ${resolvedGaps} resolved · ${partialGaps} partial · ${openGaps} open frontiers | Clashes: ${offlineGraph.frictionCandidates.length} | Swanson Bridges: ${offlineGraph.swansonBridges.length} | Mavericks: ${offlineGraph.mavericks.length}`,
+    });
+
+    // Track A Lens Saturation Scorecard preview
+    if (this.state.mode === "objective" && this.state.activeProfiles.length) {
+      const sat = (this.state.trackA && this.state.trackA.lensSaturation) || Core.computeLensSaturationScorecard(corpus, this.state.activeProfiles, []);
+      if (sat.length) {
+        const scCard = el.createDiv({ cls: "tct-card" });
+        scCard.createEl("strong", { text: "Objective Lens Saturation" });
+        for (const sr of sat) {
+          const r = scCard.createDiv({ cls: "tct-quote-meta" });
+          const l = r.createSpan({ cls: "tct-legend-item" });
+          appendSwatchDot(l, sr.profileColor);
+          l.createSpan({ text: `${sr.lensName} (${sr.distinctWorkCount} works)` });
+          r.createSpan({ cls: "tct-pill", text: sr.status });
+        }
+      }
+    }
+
+    // Clickable Top Invisible-Line Discoveries
+    const topEdges = this.getVisibleEdges().filter((e) => e.kind !== "direct-citation").slice(0, 8);
+    if (topEdges.length) {
+      el.createEl("strong", { text: "Click to Inspect Dual-Quote Provenance:" });
+      for (const e of topEdges) {
+        const row = el.createDiv({ cls: "tct-clickable-row" });
+        const gram = Core.EDGE_VISUAL_GRAMMAR[e.kind] || Core.EDGE_VISUAL_GRAMMAR.converges;
+        const h = row.createDiv({ cls: "tct-legend-item" });
+        appendSwatchDot(h, gram.color);
+        h.createEl("strong", { text: e.title });
+        row.createSpan({ cls: "setting-item-description", text: e.summary });
+        row.addEventListener("click", () => {
+          this.state.selectedEdgeId = e.edgeId;
+          this.state.selectedSourceId = null;
+          this.state.drawerMode = "edge";
+          this.drawCanvas();
+          this.renderDrawer();
+        });
+      }
+    }
+  }
+
+  async runReviewer2Ai() {
+    const cfg = await this.plugin.resolveLlmConfig();
+    if (!Core.isLocalLLM(cfg) && !cfg.apiKey) {
+      new Notice("Configure an LLM key or Local Ollama in Settings to run Hostile Referee AI Q&A.");
+      return;
+    }
+    const promptObj = Core.buildReviewer2Prompt({ corpus: this.state.corpus, offlineGraph: this.state.offlineGraph, llmConfig: cfg });
+    const endpoint = cfg.provider === "openai" ? cfg.openaiBaseURL || cfg.baseURL : cfg.provider === "anthropic" ? "https://api.anthropic.com" : "https://generativelanguage.googleapis.com";
+    new ConfirmLLMSynthesisModal(this.app, {
+      providerLabel: `${cfg.provider} (${cfg.model})`,
+      endpoint,
+      trackLabel: "Reviewer #2 Defense Q&A",
+      atomCount: Math.min(30, this.state.corpus.atoms.length),
+      charCount: promptObj.user.length,
+      onConfirm: async () => {
+        const n = new Notice("Generating Reviewer #2 hostile referee questions...", 0);
+        try {
+          const raw = await Core.callLLM(cfg, promptObj, httpObsidian);
+          this.state.reviewer2Ai = Core.verifyReviewer2Response(raw, this.state.corpus);
+          this.renderDrawer();
+          new Notice(`Reviewer #2 generated ${this.state.reviewer2Ai.questions.length} grounded defense questions.`);
+        } catch (err) {
+          new Notice(`Reviewer #2 AI failed: ${err && err.message ? err.message : String(err)}`);
+        } finally {
+          n.hide();
+        }
+      },
+    }).open();
+  }
+}
+
+// ── Settings Tab w/ Suite Health Strip & Companion Credential Inheritance ───
+
+class TaxonomyConstellationSettingTab extends PluginSettingTab {
+  constructor(app, plugin) {
+    super(app, plugin);
+    this.plugin = plugin;
+  }
+
+  display() {
+    const { containerEl } = this;
+    containerEl.empty();
+    containerEl.createEl("h2", { text: "Taxonomy Constellation (Layer 3) Settings" });
+
+    // Researcher Suite Health Strip (Zero-Fragmentation Companion Discovery)
+    const strip = containerEl.createDiv({ cls: "tct-suite-strip" });
+    const plugins = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
+    const suite = [
+      ["Bridge", Boolean(plugins["obsidian-zotlit-zotflow-bridge"] || plugins["zotlit-zotflow-bridge"])],
+      ["Note-Taker", Boolean(plugins["taxonomy-notetaker"])],
+      ["PDF Triage", Boolean(plugins["taxonomy-pdf-triage"])],
+      ["Constellation", true],
+    ];
+    for (const [name, active] of suite) {
+      const pill = strip.createSpan({ cls: `tct-pill${active ? " is-good" : ""}` });
+      appendSwatchDot(pill, active ? "#5FB236" : "#7E8386");
+      pill.createSpan({ text: `${name}: ${active ? "Active" : "Optional"}` });
+    }
+
+    new Setting(containerEl)
+      .setName("Inherit LLM provider, models & API keys from Taxonomy PDF Triage")
+      .setDesc("Automatically reuses your Taxonomy PDF Triage secretStorage credentials and Research Objectives so you never enter keys twice.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.inheritTriageConfig).onChange(async (v) => {
+          this.plugin.settings.inheritTriageConfig = v;
+          await this.plugin.saveSettings();
+          this.display();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Optional AI Provider (Track A / Track B / Reviewer #2)")
+      .setDesc("All local graph discovery runs 100% offline. Select a provider only if using optional AI synthesis.")
+      .addDropdown((d) =>
+        d
+          .addOption("gemini", "Google Gemini (BYOK)")
+          .addOption("anthropic", "Anthropic Claude (BYOK)")
+          .addOption("openai", "OpenAI-Compatible / Local Ollama")
+          .setValue(this.plugin.settings.provider)
+          .onChange(async (v) => {
+            this.plugin.settings.provider = v;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("OpenAI-Compatible / Local Ollama Base URL")
+      .setDesc("Default: http://localhost:11434/v1 for local Ollama.")
+      .addText((t) =>
+        t.setValue(this.plugin.settings.openaiBaseURL).onChange(async (v) => {
+          this.plugin.settings.openaiBaseURL = v.trim() || "http://localhost:11434/v1";
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Model ID")
+      .setDesc("Model used for optional synthesis when not inheriting from Taxonomy PDF Triage.")
+      .addText((t) =>
+        t
+          .setValue(
+            this.plugin.settings.provider === "openai"
+              ? this.plugin.settings.openaiModel
+              : this.plugin.settings.provider === "anthropic"
+              ? this.plugin.settings.anthropicModel
+              : this.plugin.settings.geminiModel
+          )
+          .onChange(async (v) => {
+            const clean = v.trim();
+            if (this.plugin.settings.provider === "openai") this.plugin.settings.openaiModel = clean;
+            else if (this.plugin.settings.provider === "anthropic") this.plugin.settings.anthropicModel = clean;
+            else this.plugin.settings.geminiModel = clean;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Louvain Clustering Resolution (gamma)")
+      .setDesc("Higher values split the corpus into finer topical sub-communities (default 1.0).")
+      .addSlider((s) =>
+        s.setLimits(0.6, 1.6, 0.1).setValue(this.plugin.settings.louvainResolution).setDynamicTooltip().onChange(async (v) => {
+          this.plugin.settings.louvainResolution = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Exclude Slot 8 (Archival Context) from Empirical Claim Vectors")
+      .setDesc("Recommended: keeps third-party background abstracts out of empirical contradiction & Swanson bridge vectors.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.excludeArchivalSlot8).onChange(async (v) => {
+          this.plugin.settings.excludeArchivalSlot8 = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Read ZotFlow IndexedDB (Streaming openCursor)")
+      .setDesc("Passively harvests PDF annotations & child notes from local zotflow-dev cache without loading all records into RAM.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.enableZotFlowIdb).onChange(async (v) => {
+          this.plugin.settings.enableZotFlowIdb = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Enable Zotero 7 Local API (http://localhost:23119)")
+      .setDesc("Allows harvesting Zotero Collections directly when Zotero Desktop 7+ is running locally.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.enableZoteroLocalApi).onChange(async (v) => {
+          this.plugin.settings.enableZoteroLocalApi = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Export Output Folder")
+      .setDesc("Vault folder where Panoramic Murals (.excalidraw.md/.svg/.pdf), .base/.csv matrices, and HTML Advisor Briefs are saved.")
+      .addText((t) =>
+        t.setValue(this.plugin.settings.outputFolder).onChange(async (v) => {
+          this.plugin.settings.outputFolder = v.trim() || "_Constellation_Exports";
+          await this.plugin.saveSettings();
+        })
+      );
+  }
+}
+
+// ── Main Obsidian Plugin Class ──────────────────────────────────────────────
+
+class TaxonomyConstellationPlugin extends Plugin {
+  async onload() {
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, (await this.loadData()) || {});
+
+    this.registerView(VIEW_TYPE_CONSTELLATION, (leaf) => new ConstellationView(leaf, this));
+    this.addRibbonIcon("sparkles", "Open Taxonomy Constellation", () => this.activateView());
+    this.addSettingTab(new TaxonomyConstellationSettingTab(this.app, this));
+
+    this.addCommand({
+      id: "open-constellation",
+      name: "Open Taxonomy Constellation",
+      callback: () => this.activateView(),
+    });
+    this.addCommand({
+      id: "constellation-current-folder",
+      name: "Harvest & Open Constellation for Current Folder",
+      callback: async () => {
+        const view = await this.activateView();
+        if (view) await this.loadScopeIntoView({ kind: "current-folder" }, view);
+      },
+    });
+    this.addCommand({
+      id: "constellation-whole-vault",
+      name: "Harvest & Open Constellation for Whole Vault",
+      callback: async () => {
+        const view = await this.activateView();
+        if (view) await this.loadScopeIntoView({ kind: "whole-vault" }, view);
+      },
+    });
+    this.addCommand({
+      id: "constellation-demo-sandbox",
+      name: "Launch 60-Second Interactive Demo Constellation",
+      callback: async () => {
+        const view = await this.activateView();
+        if (view) view.loadCorpusBundle(Core.buildStarterDemoCorpus(), { notice: true });
+      },
+    });
+    this.addCommand({
+      id: "constellation-export-mural",
+      name: "Export Panoramic Corpus Synthesis Mural (.excalidraw.md / .svg / .pdf)",
+      callback: async () => {
+        const view = await this.activateView();
+        if (view && view.state.corpus) new ExportConstellationModal(this.app, this, view.state).open();
+      },
+    });
+    this.addCommand({
+      id: "constellation-export-matrix",
+      name: "Export Living Obsidian .base + CSV Evidence Matrix",
+      callback: async () => {
+        const view = await this.activateView();
+        if (view && view.state.corpus) await this.exportMatrixAndBase(view.state);
+      },
+    });
+    this.addCommand({
+      id: "constellation-export-html",
+      name: "Export Standalone Interactive HTML Advisor Brief",
+      callback: async () => {
+        const view = await this.activateView();
+        if (view && view.state.corpus) await this.exportStandaloneAdvisorBrief(view.state);
+      },
+    });
+    this.addCommand({
+      id: "constellation-how-to-read",
+      name: "Open How to Read Your Constellation Guide",
+      callback: async () => {
+        const view = await this.activateView();
+        new HowToReadConstellationModal(this.app, this, () => {
+          if (view) view.loadCorpusBundle(Core.buildStarterDemoCorpus(), { notice: true });
+        }).open();
+      },
+    });
+
+    // File Explorer folder context menu
+    this.registerEvent(
+      this.app.workspace.on("file-menu", (menu, file) => {
+        if (file instanceof TFolder) {
+          menu.addItem((item) => {
+            item.setTitle("Explore Folder in Taxonomy Constellation").setIcon("sparkles").onClick(async () => {
+              const view = await this.activateView();
+              if (view) await this.harvestFolderIntoView(file.path, view);
+            });
+          });
+        }
+      })
+    );
+  }
+
+  async saveSettings() {
+    await this.saveData(this.settings);
+  }
+
+  async activateView() {
+    const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_CONSTELLATION);
+    if (existing.length) {
+      await this.app.workspace.revealLeaf(existing[0]);
+      return existing[0].view;
+    }
+    const leaf = this.app.workspace.getLeaf("tab");
+    await leaf.setViewState({ type: VIEW_TYPE_CONSTELLATION, active: true });
+    await this.app.workspace.revealLeaf(leaf);
+    return leaf.view;
+  }
+
+  // ── Companion Discovery: Palette, Objectives & SecretStorage Credentials ──
+
+  resolveActiveTaxonomy() {
+    const plugins = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
+    const nt = plugins["taxonomy-notetaker"];
+    if (nt && nt.settings && Array.isArray(nt.settings.slots) && nt.settings.slots.length) {
+      return { source: "taxonomy-notetaker", slots: nt.settings.slots };
+    }
+    const tpt = plugins["taxonomy-pdf-triage"];
+    if (tpt && typeof tpt.resolveActiveTaxonomy === "function") {
+      try { return tpt.resolveActiveTaxonomy(); } catch (_) {}
+    }
+    return { source: "built-in", slots: Core.DEFAULT_SLOTS };
+  }
+
+  resolveActiveProfiles() {
+    const plugins = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
+    const tpt = plugins["taxonomy-pdf-triage"];
+    const inherited = (tpt && tpt.settings && Array.isArray(tpt.settings.researchProfiles)) ? tpt.settings.researchProfiles : [];
+    const own = Array.isArray(this.settings.researchProfiles) ? this.settings.researchProfiles : [];
+    const combined = [...own, ...inherited];
+    const seen = new Set();
+    return combined.filter((p) => {
+      if (!p || !p.id || seen.has(p.id)) return false;
+      seen.add(p.id);
+      return p.enabled !== false && !p.archived;
+    });
+  }
+
+  async readSecret(kind) {
+    const keys = SECRET_KEYS[kind] || [];
+    const store = this.app && this.app.secretStorage;
+    if (store && typeof store.getSecret === "function") {
+      for (const k of keys) {
+        try {
+          const val = await store.getSecret(k);
+          if (val && String(val).trim()) return String(val).trim();
+        } catch (_) {}
+      }
+    }
+    const plugins = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
+    const tpt = plugins["taxonomy-pdf-triage"];
+    const field = `${kind}ApiKey`;
+    if (this.settings[field]) return this.settings[field];
+    if (tpt && tpt.settings && tpt.settings[field]) return tpt.settings[field];
+    return "";
+  }
+
+  async resolveLlmConfig() {
+    const plugins = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
+    const tpt = this.settings.inheritTriageConfig ? plugins["taxonomy-pdf-triage"] : null;
+    const src = (tpt && tpt.settings) || this.settings;
+    const provider = String(src.provider || this.settings.provider || "gemini").toLowerCase();
+    const apiKey = await this.readSecret(provider);
+    return {
+      provider,
+      apiKey,
+      model:
+        provider === "openai"
+          ? src.openaiModel || this.settings.openaiModel
+          : provider === "anthropic"
+          ? src.anthropicModel || this.settings.anthropicModel
+          : src.geminiModel || this.settings.geminiModel,
+      baseURL: src.openaiBaseURL || this.settings.openaiBaseURL || "http://localhost:11434/v1",
+      jsonMode: src.openaiJsonMode !== false,
+    };
+  }
+
+  // ── Scope Harvesting (Vault Markdown + ZotFlow openCursor + Zotero localhost:23119) ──
+
+  async loadScopeIntoView(choice, view) {
+    if (!choice || !view) return;
+    if (choice.kind === "demo") {
+      view.loadCorpusBundle(Core.buildStarterDemoCorpus(), { notice: true });
+      return;
+    }
+    if (choice.kind === "current-folder") {
+      const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
+      const folderPath = mdView && mdView.file && mdView.file.parent ? mdView.file.parent.path : "";
+      await this.harvestFolderIntoView(folderPath, view);
+      return;
+    }
+    if (choice.kind === "pick-folder") {
+      const folders = this.app.vault.getAllLoadedFiles().filter((f) => f instanceof TFolder);
+      new FolderSuggestModal(this.app, folders, (folder) => this.harvestFolderIntoView(folder.path, view)).open();
+      return;
+    }
+    if (choice.kind === "multi-select") {
+      const files = this.app.vault.getMarkdownFiles();
+      new MultiSelectNotesModal(this.app, files, (picked) => this.harvestFilesIntoView(picked, `${picked.length} Selected Notes`, view)).open();
+      return;
+    }
+    if (choice.kind === "triage-report") {
+      const reports = this.app.vault.getMarkdownFiles().filter((f) => f.path.includes("_Triage_Reports") || /triage\s+report/i.test(f.basename));
+      if (!reports.length) {
+        new Notice("No _Triage_Reports/ files found in vault.");
+        return;
+      }
+      new MultiSelectNotesModal(this.app, reports, (picked) => this.harvestFilesIntoView(picked, `Triage Report (${picked[0].basename})`, view)).open();
+      return;
+    }
+    if (choice.kind === "zotero-collection") {
+      if (!this.settings.enableZoteroLocalApi) {
+        new Notice("Enable Zotero 7 Local API (http://localhost:23119) in Settings first.");
+        return;
+      }
+      try {
+        const cols = await fetchZoteroLocalCollections();
+        if (!cols.length) {
+          new Notice("No Zotero collections returned from http://localhost:23119.");
+          return;
+        }
+        const picker = new FuzzySuggestModal(this.app);
+        picker.getItems = () => cols;
+        picker.getItemText = (c) => c.name;
+        picker.onChooseItem = async (col) => {
+          const n = new Notice(`Harvesting Zotero collection "${col.name}"...`, 0);
+          try {
+            const zotItems = await fetchZoteroCollectionItemsWithChildren(col.key);
+            const corpus = Core.harvestCorpus(
+              { zoteroItems },
+              {
+                taxonomy: this.resolveActiveTaxonomy(),
+                scopeLabel: `Zotero: ${col.name}`,
+                vaultName: this.app.vault.getName ? this.app.vault.getName() : "Vault",
+                preferZotFlow: this.settings.preferZotFlowLinks,
+              }
+            );
+            view.loadCorpusBundle({ corpus, activeProfiles: this.resolveActiveProfiles() });
+          } catch (err) {
+            new Notice(`Zotero harvest failed: ${err && err.message ? err.message : String(err)}`);
+          } finally {
+            n.hide();
+          }
+        };
+        picker.open();
+      } catch (err) {
+        new Notice(`Zotero 7 Local API (localhost:23119) unreachable: ${err && err.message ? err.message : String(err)}`);
+      }
+      return;
+    }
+    if (choice.kind === "whole-vault") {
+      await this.harvestFilesIntoView(this.app.vault.getMarkdownFiles(), "Whole Vault", view);
+    }
+  }
+
+  async harvestFolderIntoView(folderPath, view) {
+    const prefix = folderPath ? `${folderPath.replace(/\/+$/, "")}/` : "";
+    const files = this.app.vault.getMarkdownFiles().filter((f) => (!prefix ? true : f.path.startsWith(prefix)));
+    await this.harvestFilesIntoView(files, folderPath || "Vault Root", view);
+  }
+
+  async harvestFilesIntoView(files, scopeLabel, view) {
+    const notice = new Notice(`Harvesting epistemic atoms from ${files.length} notes...`, 0);
+    try {
+      const markdownNotes = [];
+      const zotKeys = new Set();
+      for (const f of files) {
+        const content = await this.app.vault.cachedRead(f);
+        if (!content || (!content.includes("[!tnt-") && !content.includes("<mark") && !content.includes("background-color:") && !content.includes("text-decoration-color:") && !content.includes("tpt_visual_book") && !content.includes("tpt-batch-report-v1") && !content.includes("data-annotation="))) {
+          continue;
+        }
+        const zm = /zotero[_-]key:\s*["']?([A-Za-z0-9]{8})["']?/i.exec(content);
+        if (zm) zotKeys.add(zm[1].toUpperCase());
+        markdownNotes.push({ path: f.path, content });
+      }
+
+      let zotflowRecords = null;
+      if (this.settings.enableZotFlowIdb && zotKeys.size > 0) {
+        try {
+          zotflowRecords = await readZotFlowIdbStreaming({ filterParentKeys: zotKeys });
+        } catch (_) {
+          zotflowRecords = null;
+        }
+      }
+
+      const corpus = Core.harvestCorpus(
+        { markdownNotes, zotflowRecords },
+        {
+          taxonomy: this.resolveActiveTaxonomy(),
+          scopeLabel,
+          vaultName: this.app.vault.getName ? this.app.vault.getName() : "Vault",
+          preferZotFlow: this.settings.preferZotFlowLinks,
+        }
+      );
+
+      if (!corpus.sources.length) {
+        new Notice(`No taxonomy-coded passages found in "${scopeLabel}". Tip: click 🧪 Demo in Scope Picker to explore immediately.`);
+        return;
+      }
+
+      const graph = Core.analyzeCorpusOffline(corpus, {
+        resolution: this.settings.louvainResolution,
+        excludeArchivalSlot8FromClaims: this.settings.excludeArchivalSlot8,
+      });
+      view.loadCorpusBundle({ corpus, offlineGraph: graph, activeProfiles: this.resolveActiveProfiles() });
+    } finally {
+      notice.hide();
+    }
+  }
+
+  // ── Navigation, Block Anchor Hydration, Objective Saving & Zotero Write-Back ──
+
+  openExternalUri(uri) {
+    const win = typeof window !== "undefined" ? window : null;
+    if (win && typeof win.open === "function") win.open(uri, "_blank");
+  }
+
+  async openVaultPath(filePath) {
+    const f = this.app.vault.getAbstractFileByPath(filePath);
+    if (f instanceof TFile) {
+      const leaf = this.app.workspace.getLeaf("tab");
+      await leaf.openFile(f);
+    } else {
+      new Notice(`File not found in vault: ${filePath}`);
+    }
+  }
+
+  async openNoteAtAtom(atom) {
+    if (!atom || !atom.locator || !atom.locator.notePath) return;
+    const f = this.app.vault.getAbstractFileByPath(atom.locator.notePath);
+    if (!(f instanceof TFile)) {
+      new Notice(`Source note not found: ${atom.locator.notePath}`);
+      return;
+    }
+    const leaf = this.app.workspace.getLeaf("tab");
+    await leaf.openFile(f, { eState: { line: Math.max(0, (atom.locator.lineStart || 1) - 1) } });
+  }
+
+  async hydrateAtomsInVault(atoms) {
+    const byPath = new Map();
+    for (const a of atoms) {
+      if (!a || !a.locator?.notePath || a.locator.blockIdPersisted) continue;
+      if (!byPath.has(a.locator.notePath)) byPath.set(a.locator.notePath, []);
+      byPath.get(a.locator.notePath).push(a);
+    }
+    let total = 0;
+    for (const [p, list] of byPath.entries()) {
+      const f = this.app.vault.getAbstractFileByPath(p);
+      if (!(f instanceof TFile)) continue;
+      const orig = await this.app.vault.read(f);
+      const res = Core.hydrateNoteBlockAnchors(orig, list);
+      if (res.modified) {
+        await this.app.vault.modify(f, res.text);
+        total += res.hydratedCount;
+      }
+    }
+    new Notice(total > 0 ? `Persisted ${total} ^tct-xxxxxx block anchor(s) cleanly.` : "All selected passages already carry persisted ^block anchors.");
+  }
+
+  async insertDialecticalPairInActiveNote(edge, corpus) {
+    const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
+    const md = Core.formatDialecticalPairCalloutMD(edge, corpus);
+    if (mdView && mdView.editor && typeof mdView.editor.replaceSelection === "function") {
+      mdView.editor.replaceSelection(`\n${md}\n`);
+      new Notice("Inserted Dialectical Pair Callout with dual back-links.");
+    } else {
+      await this.copyToClipboard(md);
+      new Notice("No active Markdown editor — copied Dialectical Pair Callout to clipboard.");
+    }
+  }
+
+  async saveCollisionAsResearchObjective(roll, corpus, view) {
+    const newProf = {
+      id: `prof_col_${Core.fnv1a32(roll.pairKey).slice(0, 6)}`,
+      name: roll.suggestedObjectiveName,
+      enabled: true,
+      archived: false,
+      color: "#A855F7",
+      objective: roll.provocation,
+      contextBrief: `Generated from Taxonomy Constellation Forced Collision (${roll.promptTitle}).`,
+      lensEntries: [
+        { name: "Collision Mechanism", description: roll.provocation },
+      ],
+      lenses: ["Collision Mechanism"],
+    };
+
+    if (!this.settings.researchProfiles.some((p) => p.id === newProf.id)) {
+      this.settings.researchProfiles.push(newProf);
+      await this.saveSettings();
+    }
+    // Also register inside taxonomy-pdf-triage if installed
+    const tpt = this.app?.plugins?.plugins?.["taxonomy-pdf-triage"];
+    if (tpt && tpt.settings && Array.isArray(tpt.settings.researchProfiles)) {
+      if (!tpt.settings.researchProfiles.some((p) => p.id === newProf.id)) {
+        tpt.settings.researchProfiles.push(newProf);
+        if (typeof tpt.saveSettings === "function") await tpt.saveSettings();
+      }
+    }
+
+    const folder = normalizePath(this.settings.objectivesFolder || "_Research_Objectives");
+    await this.ensureFolder(folder);
+    const safeName = roll.suggestedObjectiveName.replace(/[\\/:*?"<>|]+/g, "-").slice(0, 64);
+    const filePath = normalizePath(`${folder}/Objective — ${safeName}.md`);
+    const body = [
+      "---",
+      'tpt_schema: "research-objective-v1"',
+      `title: "${safeName}"`,
+      `color: "#A855F7"`,
+      "tags:",
+      "  - research-objective",
+      "  - taxonomy-constellation",
+      "---",
+      "",
+      `# 🎯 Research Objective — ${roll.suggestedObjectiveName}`,
+      "",
+      `> ${roll.provocation}`,
+      "",
+      "```json",
+      JSON.stringify({ schema: "research-objective-v1", objective: newProf }, null, 2),
+      "```",
+      "",
+    ].join("\n");
+    await this.writeOrOverwriteText(filePath, body);
+    if (view) {
+      view.state.activeProfiles = this.resolveActiveProfiles();
+    }
+    new Notice(`Saved "${roll.suggestedObjectiveName}" as Research Objective (${filePath}).`);
+  }
+
+  async linkZoteroDcRelation(srcA, srcB) {
+    if (!srcA?.zotero?.parentKey || !srcB?.zotero?.parentKey) {
+      new Notice("Both papers need Zotero item keys to link via dc:relation.");
+      return;
+    }
+    const apiKey = await this.readSecret("zotero");
+    if (!apiKey) {
+      new Notice("Configure a Zotero Web API key (or inherit from Taxonomy PDF Triage) to write dc:relation.");
+      return;
+    }
+    const userId = srcA.zotero.libraryId;
+    if (!userId || userId === "0") {
+      new Notice("Zotero numeric user/group library ID unavailable for Web API write-back.");
+      return;
+    }
+    const base = `https://api.zotero.org/${srcA.zotero.libraryType === "groups" ? "groups" : "users"}/${userId}/items`;
+    const uriA = `http://zotero.org/users/${userId}/items/${srcA.zotero.parentKey}`;
+    const uriB = `http://zotero.org/users/${userId}/items/${srcB.zotero.parentKey}`;
+    const headers = { "Zotero-API-Key": apiKey, "Zotero-API-Version": "3", "Content-Type": "application/json" };
+    try {
+      for (const [key, targetUri] of [[srcA.zotero.parentKey, uriB], [srcB.zotero.parentKey, uriA]]) {
+        const cur = await httpObsidian({ url: `${base}/${key}`, method: "GET", headers });
+        if (cur.status !== 200 || !cur.json) throw new Error(`GET ${key} failed (${cur.status})`);
+        const rels = Object.assign({}, (cur.json.data && cur.json.data.relations) || {});
+        const existing = Array.isArray(rels["dc:relation"]) ? rels["dc:relation"] : rels["dc:relation"] ? [rels["dc:relation"]] : [];
+        if (!existing.includes(targetUri)) existing.push(targetUri);
+        rels["dc:relation"] = existing;
+        const patch = await httpObsidian({
+          url: `${base}/${key}`,
+          method: "PATCH",
+          headers: Object.assign({}, headers, { "If-Unmodified-Since-Version": String(cur.json.version) }),
+          body: JSON.stringify({ relations: rels }),
+        });
+        if (patch.status < 200 || patch.status >= 300) throw new Error(`PATCH ${key} failed (${patch.status})`);
+      }
+      new Notice(`Linked ${srcA.displayAuthorYear} ↔ ${srcB.displayAuthorYear} via Zotero dc:relation!`);
+    } catch (err) {
+      new Notice(`Zotero dc:relation write failed: ${err && err.message ? err.message : String(err)}`);
+    }
+  }
+
+  async copyToClipboard(text) {
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(text);
+    }
+  }
+
+  // ── M3 Cross-Corpus Exporters (Vault File Writers w/ Manual-Edit Guard) ───
+
+  async ensureFolder(folderPath) {
+    const clean = normalizePath(folderPath);
+    if (!clean) return;
+    if (!this.app.vault.getAbstractFileByPath(clean)) {
+      await this.app.vault.createFolder(clean);
+    }
+  }
+
+  async writeOrOverwriteText(filePath, content) {
+    const clean = normalizePath(filePath);
+    const existing = this.app.vault.getAbstractFileByPath(clean);
+    if (existing instanceof TFile) {
+      await this.app.vault.modify(existing, content);
+      return existing;
+    }
+    return await this.app.vault.create(clean, content);
+  }
+
+  async writeOrOverwriteBinary(filePath, uint8) {
+    const clean = normalizePath(filePath);
+    const existing = this.app.vault.getAbstractFileByPath(clean);
+    const buf = uint8.buffer.slice(uint8.byteOffset, uint8.byteOffset + uint8.byteLength);
+    if (existing instanceof TFile && typeof this.app.vault.modifyBinary === "function") {
+      await this.app.vault.modifyBinary(existing, buf);
+      return existing;
+    }
+    return await this.app.vault.createBinary(clean, buf);
+  }
+
+  resolveExportTheme() {
+    if (this.settings.muralTheme === "light" || this.settings.muralTheme === "dark") return this.settings.muralTheme;
+    const doc = getDoc(null);
+    return doc && doc.body && doc.body.classList.contains("theme-light") ? "light" : "dark";
+  }
+
+  safeScopeSlug(state) {
+    return String(state?.corpus?.scopeLabel || "Corpus").replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_").slice(0, 48);
+  }
+
+  async exportPanoramicMural(state, format) {
+    const folder = normalizePath(this.settings.outputFolder || "_Constellation_Exports");
+    await this.ensureFolder(folder);
+    const slug = this.safeScopeSlug(state);
+    const theme = this.resolveExportTheme();
+    const vaultName = this.app.vault.getName ? this.app.vault.getName() : "Vault";
+    const opts = { theme, mode: state.mode, obsidianVaultName: vaultName };
+
+    if (format === "excalidraw") {
+      const out = Core.renderConstellationMuralExcalidraw(state, opts);
+      let target = normalizePath(`${folder}/Constellation_Mural_${slug}.excalidraw.md`);
+      const existing = this.app.vault.getAbstractFileByPath(target);
+      if (existing instanceof TFile) {
+        const prev = await this.app.vault.read(existing);
+        if (!Core.isUntouchedAutoGenerated(prev).untouched) {
+          const ts = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 16);
+          target = normalizePath(`${folder}/Constellation_Mural_${slug}_${ts}.excalidraw.md`);
+          new Notice("Preserved your hand-edited mural — saving fresh sibling canvas.");
+        }
+      }
+      await this.writeOrOverwriteText(target, out.markdown);
+      new Notice(`Exported Panoramic Mural (.excalidraw.md): ${target}`);
+      return target;
+    }
+    if (format === "svg") {
+      const out = Core.renderConstellationMuralSVG(state, opts);
+      const target = normalizePath(`${folder}/Constellation_Mural_${slug}.svg`);
+      await this.writeOrOverwriteText(target, out.svg);
+      new Notice(`Exported Pure-Vector Mural (.svg): ${target}`);
+      return target;
+    }
+    const out = Core.renderConstellationMuralPDF(state, opts);
+    const target = normalizePath(`${folder}/Constellation_Mural_${slug}.pdf`);
+    await this.writeOrOverwriteBinary(target, out.bytes);
+    new Notice(`Exported Vector Mural (.pdf, ${out.linkCount} clickable links): ${target}`);
+    return target;
+  }
+
+  async exportSynthesisReportMarkdown(state) {
+    const folder = normalizePath(this.settings.outputFolder || "_Constellation_Exports");
+    await this.ensureFolder(folder);
+    const slug = this.safeScopeSlug(state);
+    const md = Core.formatSynthesisReportMD(state);
+    const target = normalizePath(`${folder}/Constellation_Synthesis_${slug}.md`);
+    await this.writeOrOverwriteText(target, md);
+    new Notice(`Exported Synthesis Report: ${target}`);
+    return target;
+  }
+
+  async exportMatrixAndBase(state) {
+    const folder = normalizePath(this.settings.outputFolder || "_Constellation_Exports");
+    await this.ensureFolder(folder);
+    const slug = this.safeScopeSlug(state);
+    const csv = Core.exportCorpusMatrixCSV(state);
+    const csvPath = normalizePath(`${folder}/Constellation_Matrix_${slug}.csv`);
+    await this.writeOrOverwriteText(csvPath, csv);
+
+    const firstNotePath = state.corpus?.sources?.[0]?.obsidian?.primaryNotePath || "";
+    const scopeFolder = firstNotePath.includes("/") ? firstNotePath.slice(0, firstNotePath.lastIndexOf("/")) : "";
+    const baseYaml = Core.exportObsidianBaseYAML({ scopeFolder, scopeName: state.corpus?.scopeLabel || "Corpus" });
+    const basePath = normalizePath(`${folder}/Constellation_Base_${slug}.base`);
+    await this.writeOrOverwriteText(basePath, baseYaml);
+    new Notice(`Exported Living .base + CSV Matrix to ${folder}/`);
+    return { csvPath, basePath };
+  }
+
+  async exportStandaloneAdvisorBrief(state) {
+    const folder = normalizePath(this.settings.outputFolder || "_Constellation_Exports");
+    await this.ensureFolder(folder);
+    const slug = this.safeScopeSlug(state);
+    const html = Core.renderStandaloneAdvisorBriefHTML(state);
+    const target = normalizePath(`${folder}/Constellation_Advisor_Brief_${slug}.html`);
+    await this.writeOrOverwriteText(target, html);
+    new Notice(`Exported Standalone Interactive HTML Advisor Brief: ${target}`);
+    return target;
+  }
+}
+
+module.exports = TaxonomyConstellationPlugin;

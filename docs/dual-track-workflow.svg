@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 540" width="1100" height="540">
+  <rect x="0" y="0" width="1100" height="540" rx="14" fill="#0D111A" stroke="#2D3852" stroke-width="1.5"/>
+
+  <!-- Title -->
+  <text x="32" y="42" font-family="Inter, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#F8FAFC">Why Epistemic Taxonomy Graphs Beat Flat Cosine Embeddings</text>
+  <text x="32" y="64" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12.5" fill="#94A3B8">Universal Verbatim Atom Harvester -&gt; 100% Offline Graph Theory -&gt; Dual-Track Synthesis (Objective-Guided vs. Epoche)</text>
+  <line x1="32" y1="78" x2="1068" y2="78" stroke="#2D3852"/>
+
+  <!-- Left Comparison Box: Flat Embeddings -->
+  <rect x="32" y="96" width="320" height="206" rx="10" fill="#151924" stroke="#475569" stroke-width="1.4"/>
+  <text x="48" y="122" font-family="Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#94A3B8">Flat Embedding Tools (Bag-of-Words)</text>
+  <rect x="48" y="138" width="288" height="54" rx="7" fill="#1E2536" stroke="#475569"/>
+  <text x="60" y="158" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#E2E8F0">Singh &amp; Wu (2021)  ~  Kozak &amp; Fel (2024)</text>
+  <text x="60" y="177" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#94A3B8">Ranked "94% Similar" (both discuss XAI text)</text>
+  <circle cx="56" cy="216" r="4.5" fill="#FF6666"/><text x="68" y="220" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">Hides opposite Slot 4 empirical polarities</text>
+  <circle cx="56" cy="242" r="4.5" fill="#FF6666"/><text x="68" y="246" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">Treats Gaps, Methods &amp; Abstracts identically</text>
+  <circle cx="56" cy="268" r="4.5" fill="#FF6666"/><text x="68" y="272" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">Loses exact PDF page &amp; annotation locators</text>
+
+  <!-- Right Box: Layer 3 Epistemic Pipeline -->
+  <rect x="378" y="96" width="690" height="206" rx="10" fill="#131B2C" stroke="#2EA8E5" stroke-width="1.8"/>
+  <text x="396" y="122" font-family="Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#38BDF8">Taxonomy Constellation (9-Slot Epistemic Graph — 100% Offline Core)</text>
+
+  <!-- Step 1: Harvester -->
+  <rect x="396" y="138" width="194" height="146" rx="8" fill="#182032" stroke="#34415E"/>
+  <text x="408" y="160" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#F8FAFC">1. Atom Harvester</text>
+  <text x="408" y="180" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#94A3B8">- [!tnt-1..9] &amp; Zing spans</text>
+  <text x="408" y="198" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#94A3B8">- ZotFlow openCursor IDB</text>
+  <text x="408" y="216" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#94A3B8">- Zotero localhost:23119</text>
+  <text x="408" y="234" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#94A3B8">- Human trumps AI dedup</text>
+  <text x="408" y="252" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#5FB236">- Dual PDF + ^block links</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="590" y1="210" x2="618" y2="210" stroke="#38BDF8" stroke-width="2"/>
+  <polygon points="624,210 614,205 614,215" fill="#38BDF8"/>
+
+  <!-- Step 2: Offline Graph Engine -->
+  <rect x="624" y="138" width="210" height="146" rx="8" fill="#182032" stroke="#34415E"/>
+  <text x="636" y="160" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#F8FAFC">2. Offline Graph (0 API)</text>
+  <text x="636" y="180" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#CBD5E1">- Slot-weighted Okapi BM25</text>
+  <text x="636" y="198" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#CBD5E1">- Deterministic Louvain</text>
+  <text x="636" y="216" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#CBD5E1">- Exact Brandes Centrality</text>
+  <text x="636" y="234" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#FFD400">- Swanson A-B-C Bridges</text>
+  <text x="636" y="252" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#E56EEE">- Gap-&gt;Finding + Mavericks</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="834" y1="210" x2="862" y2="210" stroke="#38BDF8" stroke-width="2"/>
+  <polygon points="868,210 858,205 858,215" fill="#38BDF8"/>
+
+  <!-- Step 3: 5 Peer-Reviewer Guards -->
+  <rect x="868" y="138" width="184" height="146" rx="8" fill="#182032" stroke="#9956BE"/>
+  <text x="880" y="160" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#E9D5FF">3. 5 Method Guards</text>
+  <text x="880" y="180" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#CBD5E1">1. Scale vs Qual Parity</text>
+  <text x="880" y="198" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#CBD5E1">2. Temporal DAG Gate</text>
+  <text x="880" y="216" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#CBD5E1">3. Jingle/Jangle Check</text>
+  <text x="880" y="234" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#CBD5E1">4. Preprint + N_eff</text>
+  <text x="880" y="252" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#CBD5E1">5. Foil + Caveat Bind</text>
+
+  <!-- Bottom Split: Track A vs Track B -->
+  <rect x="32" y="324" width="504" height="192" rx="10" fill="#171C28" stroke="#FFD400" stroke-width="1.8"/>
+  <circle cx="52" cy="350" r="6" fill="#FFD400"/>
+  <text x="66" y="355" font-family="Inter, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#FEF08A">Track A: Objective-Guided Synthesis</text>
+  <text x="48" y="378" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#94A3B8">Loads active Research Objectives &amp; Methodology Packs</text>
+  <text x="48" y="406" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#E2E8F0">- Source x Analytical Lens Provenance Matrix (0 ungrounded cells)</text>
+  <text x="48" y="428" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#E2E8F0">- Convergence vs. Contradiction Ledger citing Slot 6 Methods</text>
+  <text x="48" y="450" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#E2E8F0">- Deterministic Lens Saturation Scorecard (Starved / Monoculture / Balanced)</text>
+  <text x="48" y="472" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#E2E8F0">- Thematic Review Scaffolds (&gt;= 2 distinct works per section)</text>
+  <text x="48" y="498" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#FFD400">Best for: Writing chapters, grant matrices &amp; PRISMA lens audits</text>
+
+  <rect x="564" y="324" width="504" height="192" rx="10" fill="#1A1529" stroke="#A855F7" stroke-width="1.8"/>
+  <circle cx="584" cy="350" r="6" fill="#A855F7"/>
+  <text x="598" y="355" font-family="Inter, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#E9D5FF">Track B: Epoche / Blind-Spot Discovery</text>
+  <text x="580" y="378" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#C4B5FD">HARD CODE FIREWALL: Throws TypeError if Objectives Passed!</text>
+  <text x="580" y="406" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#E2E8F0">- Strips all objectiveTags &amp; [!tnt-objective] text before synthesis</text>
+  <text x="580" y="428" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#E2E8F0">- Hard &gt;= 2 surviving cross-work atomId gate (drops ungrounded claims)</text>
+  <text x="580" y="450" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#E2E8F0">- Uncovers Swanson A-B-C structural holes &amp; Slot 2 vs Slot 4/5 clashes</text>
+  <text x="580" y="472" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#E2E8F0">- Surfaces Persistent Open Frontiers &amp; Maverick qualitative outliers</text>
+  <text x="580" y="498" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#D8B4FE">Best for: Escaping confirmation bias &amp; spotting original research gaps</text>
+</svg>

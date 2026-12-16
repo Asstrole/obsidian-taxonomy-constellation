@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 640" width="1100" height="640">
+  <rect x="0" y="0" width="1100" height="640" rx="14" fill="#0D111A" stroke="#2D3852" stroke-width="1.5"/>
+
+  <text x="28" y="36" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#F8FAFC">5-Zone Zero-Overlap Panoramic Corpus Synthesis Mural (.excalidraw.md / .svg / .pdf)</text>
+  <text x="28" y="56" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#94A3B8">Pre-measured via 1.06 glyph-width safety factor · Reserved 72px gutters &amp; 96px routing channels · Clickable zotero:// &amp; [[Note]] hotspots</text>
+
+  <!-- ZONE 1 -->
+  <rect x="28" y="70" width="1044" height="62" rx="9" fill="#131926" stroke="#38BDF8" stroke-width="1.8"/>
+  <rect x="29" y="71" width="7" height="60" fill="#FFD400"/>
+  <text x="48" y="95" font-family="Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#F8FAFC">ZONE 1  |  CORPUS HERO BANNER &amp; 9-SLOT TRUE-COLOR DISTRIBUTION BAR</text>
+  <g transform="translate(48, 108)" font-family="Inter, Helvetica, Arial, sans-serif" font-size="10.5" fill="#CBD5E1">
+    <circle cx="6" cy="4" r="4" fill="#FFD400"/><text x="15" y="8">Yellow</text>
+    <circle cx="72" cy="4" r="4" fill="#F19837"/><text x="81" y="8">Orange</text>
+    <circle cx="142" cy="4" r="4" fill="#FF6666"/><text x="151" y="8">Red</text>
+    <circle cx="196" cy="4" r="4" fill="#5FB236"/><text x="205" y="8">Green</text>
+    <circle cx="260" cy="4" r="4" fill="#2EA8E5"/><text x="269" y="8">Blue</text>
+    <circle cx="316" cy="4" r="4" fill="#9956BE"/><text x="325" y="8">Violet</text>
+    <circle cx="380" cy="4" r="4" fill="#E56EEE"/><text x="389" y="8">Bright Magenta</text>
+    <circle cx="496" cy="4" r="4" fill="#7E8386"/><text x="505" y="8">Slate</text>
+    <circle cx="556" cy="4" r="4" fill="#FFFFFF" stroke="#64748B" stroke-width="0.8"/><text x="565" y="8">White</text>
+  </g>
+
+  <!-- ZONE 2 -->
+  <text x="28" y="152" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#94A3B8">ZONE 2  |  LOUVAIN CLUSTER NEIGHBORHOODS (MASONRY COLUMNS · 72px VERTICAL GUTTERS)</text>
+  <rect x="28" y="162" width="332" height="148" rx="9" fill="#131926" stroke="#38BDF8" stroke-width="1.6"/>
+  <rect x="29" y="163" width="330" height="28" fill="#1A2C42"/>
+  <circle cx="44" cy="177" r="4.5" fill="#38BDF8"/>
+  <text x="56" y="181" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#F8FAFC">Cluster 1: Governance &amp; Audit</text>
+  <rect x="42" y="200" width="304" height="44" rx="6" fill="#182032" stroke="#34415E"/>
+  <text x="52" y="218" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#E2E8F0">Li et al. (2024) [BROKER] · 4 atoms</text>
+  <rect x="52" y="226" width="90" height="5" fill="#2EA8E5"/><rect x="142" y="226" width="60" height="5" fill="#9956BE"/><rect x="202" y="226" width="50" height="5" fill="#E56EEE"/>
+  <rect x="42" y="252" width="304" height="44" rx="6" fill="#182032" stroke="#34415E"/>
+  <text x="52" y="270" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#E2E8F0">Lacroux &amp; Martin-Lacroux (2022)</text>
+  <rect x="52" y="278" width="80" height="5" fill="#5FB236"/><rect x="132" y="278" width="70" height="5" fill="#F19837"/><rect x="202" y="278" width="65" height="5" fill="#E56EEE"/>
+
+  <rect x="384" y="162" width="332" height="148" rx="9" fill="#131926" stroke="#34D399" stroke-width="1.6"/>
+  <rect x="385" y="163" width="330" height="28" fill="#14322B"/>
+  <circle cx="400" cy="177" r="4.5" fill="#34D399"/>
+  <text x="412" y="181" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#F8FAFC">Cluster 2: HCI Lab Experiments</text>
+  <rect x="398" y="200" width="304" height="44" rx="6" fill="#182032" stroke="#34415E"/>
+  <text x="408" y="218" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#E2E8F0">Kozak &amp; Fel (2024) · Experiment N=312</text>
+  <rect x="408" y="226" width="120" height="5" fill="#5FB236"/><rect x="528" y="226" width="75" height="5" fill="#9956BE"/><rect x="603" y="226" width="40" height="5" fill="#F19837"/>
+  <rect x="398" y="252" width="304" height="44" rx="6" fill="#182032" stroke="#34415E"/>
+  <text x="408" y="270" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#E2E8F0">Chen &amp; Patel (2025) · Experiment N=240</text>
+  <rect x="408" y="278" width="130" height="5" fill="#5FB236"/><rect x="538" y="278" width="65" height="5" fill="#2EA8E5"/><rect x="603" y="278" width="50" height="5" fill="#9956BE"/>
+
+  <rect x="740" y="162" width="332" height="148" rx="9" fill="#131926" stroke="#C084FC" stroke-width="1.6"/>
+  <rect x="741" y="163" width="330" height="28" fill="#2A1E3F"/>
+  <circle cx="756" cy="177" r="4.5" fill="#C084FC"/>
+  <text x="768" y="181" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#F8FAFC">Cluster 3: Clinical &amp; Maverick</text>
+  <rect x="754" y="200" width="304" height="44" rx="6" fill="#182032" stroke="#34415E"/>
+  <text x="764" y="218" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#E2E8F0">Morales et al. (2025) · Clinical N=168</text>
+  <rect x="764" y="226" width="120" height="5" fill="#5FB236"/><rect x="884" y="226" width="85" height="5" fill="#9956BE"/>
+  <rect x="754" y="252" width="304" height="44" rx="6" fill="#182032" stroke="#A855F7" stroke-width="1.6" stroke-dasharray="5 3"/>
+  <text x="764" y="270" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#E9D5FF">Okafor (2026) [MAVERICK] · Ethnography</text>
+  <rect x="764" y="278" width="115" height="5" fill="#9956BE"/><rect x="879" y="278" width="75" height="5" fill="#F19837"/><rect x="954" y="278" width="55" height="5" fill="#E56EEE"/>
+
+  <!-- Reserved 96px Routing Channel -->
+  <rect x="28" y="318" width="1044" height="32" rx="6" fill="#111622" stroke="#2D3852" stroke-dasharray="4 4"/>
+  <text x="550" y="338" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#64748B">[ 96px Reserved Inter-Zone Bezier Routing Channel — Zero Arrow-Over-Text Collisions ]</text>
+
+  <!-- ZONE 3: Atrium -->
+  <rect x="28" y="360" width="510" height="86" rx="9" fill="#182032" stroke="#F19837" stroke-width="1.8"/>
+  <text x="44" y="384" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#F19837">ZONE 3A  |  CONTRADICTION &amp; FRICTION LEDGER</text>
+  <text x="44" y="405" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#E2E8F0">Side A Quote + Side B Quote + Slot 6 Methodological Account</text>
+  <text x="44" y="426" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#94A3B8">Includes Scale Asymmetry, Cross-Paradigm &amp; Cross-Epoch Guard Pills</text>
+
+  <rect x="562" y="360" width="510" height="86" rx="9" fill="#182032" stroke="#FFD400" stroke-width="1.8" stroke-dasharray="6 4"/>
+  <text x="578" y="384" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#FFD400">ZONE 3B  |  SWANSON A-B-C BRIDGE ATRIUM</text>
+  <text x="578" y="405" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#E2E8F0">Construct A  &lt;-&gt;  [Shared Pivot B]  &lt;-&gt;  Construct C (0 Direct Citations)</text>
+  <text x="578" y="426" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#94A3B8">Strict A-C novelty + Jingle Polysemy Guard + Dual Deep-Linked Quotes</text>
+
+  <!-- ZONE 4: Gap-Closure River -->
+  <rect x="28" y="460" width="440" height="66" rx="9" fill="#182032" stroke="#E56EEE" stroke-width="1.8"/>
+  <circle cx="46" cy="482" r="4.5" fill="#E56EEE"/>
+  <text x="58" y="486" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#F5D0FE">ZONE 4: Slot 7 Knowledge Gap (2022)</text>
+  <text x="46" y="508" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#CBD5E1">"Future work must test verifiable source-level audit trails..."</text>
+
+  <line x1="472" y1="493" x2="622" y2="493" stroke="#5FB236" stroke-width="2.6" stroke-dasharray="6 4"/>
+  <polygon points="628,493 618,487 618,499" fill="#5FB236"/>
+  <rect x="502" y="481" width="96" height="22" rx="11" fill="#111724" stroke="#F59E0B"/>
+  <text x="550" y="496" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#FDE68A">PARTIAL (0.35)</text>
+
+  <rect x="632" y="460" width="440" height="66" rx="9" fill="#182032" stroke="#5FB236" stroke-width="1.8"/>
+  <circle cx="650" cy="482" r="4.5" fill="#5FB236"/>
+  <text x="662" y="486" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#BBF7D0">Slot 4 Empirical Finding (2025) / Open Frontier</text>
+  <text x="650" y="508" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#CBD5E1">"Click-to-source audit trails cut automation bias from 38% to 14%..."</text>
+
+  <!-- ZONE 5: Saturation + Reviewer #2 + Footer -->
+  <rect x="28" y="540" width="1044" height="78" rx="9" fill="#131926" stroke="#2D3852" stroke-width="1.4"/>
+  <text x="46" y="564" font-family="Inter, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#E2E8F0">ZONE 5  |  LENS SATURATION SCORECARD &amp; 6-METRIC REVIEWER #2 HEALTH STRIP + PROVENANCE FOOTER</text>
+  <g transform="translate(46, 578)" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#CBD5E1">
+    <circle cx="6" cy="6" r="4.5" fill="#5FB236"/><text x="16" y="10">Methodological HHI</text>
+    <circle cx="154" cy="6" r="4.5" fill="#5FB236"/><text x="164" y="10">Critique Ratio</text>
+    <circle cx="272" cy="6" r="4.5" fill="#5FB236"/><text x="282" y="10">Theory/Empirical</text>
+    <circle cx="408" cy="6" r="4.5" fill="#5FB236"/><text x="418" y="10">Temporal Span</text>
+    <circle cx="526" cy="6" r="4.5" fill="#F59E0B"/><text x="536" y="10">Silo Insularity</text>
+    <circle cx="644" cy="6" r="4.5" fill="#F59E0B"/><text x="654" y="10">Open Slot 7 Graveyard</text>
+    <text x="1008" y="10" text-anchor="end" fill="#64748B">tpt_generated_hash protected</text>
+  </g>
+</svg>

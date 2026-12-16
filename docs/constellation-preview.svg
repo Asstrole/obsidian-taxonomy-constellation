@@ -59,7 +59,7 @@
   <text x="428" y="136" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#64748B">Cluster 2: HCI Explanations</text>
 
   <circle cx="608" cy="396" r="96" fill="#C084FC" fill-opacity="0.04" stroke="#C084FC" stroke-opacity="0.24" stroke-dasharray="4 5"/>
-  <text x="608" y="292" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#64748B">Cluster 3: Clinical &amp; Ethics</text>
+  <text x="616" y="278" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#64748B">Cluster 3: Clinical &amp; Ethics</text>
 
   <!-- Dimmed Ordinary Direct Citation (faded to 0.08 in UV) -->
   <path d="M 164 218 Q 140 280 184 342" fill="none" stroke="#64748B" stroke-width="1.5" opacity="0.16"/>

@@ -232,37 +232,82 @@ async function zoteroLocalGet(pathStr) {
 }
 
 async function fetchZoteroLocalCollections() {
-  const cols = await zoteroLocalGet("/api/users/0/collections?limit=100");
-  return (Array.isArray(cols) ? cols : []).map((c) => ({
-    key: c.key || (c.data && c.data.key) || "",
-    name: (c.data && c.data.name) || c.name || "Untitled Collection",
-  })).filter((c) => c.key);
+  const all = [];
+  let start = 0;
+  while (start < 500) {
+    const cols = await zoteroLocalGet(`/api/users/0/collections?limit=100&start=${start}`);
+    if (!Array.isArray(cols) || !cols.length) break;
+    for (const c of cols) {
+      const key = c.key || (c.data && c.data.key) || "";
+      if (!key) continue;
+      all.push({
+        key,
+        name: (c.data && c.data.name) || c.name || "Untitled Collection",
+      });
+    }
+    if (cols.length < 100) break;
+    start += 100;
+  }
+  return all;
 }
 
 async function fetchZoteroCollectionItemsWithChildren(collectionKey) {
-  const all = [];
+  const byKey = new Map();
+  const addItem = (it) => {
+    if (!it || typeof it !== "object") return;
+    const d = it.data || it;
+    const k = String(it.key || d.key || "").trim();
+    if (k && !byKey.has(k)) byKey.set(k, it);
+  };
+
   let start = 0;
   while (start < 1000) {
     const batch = await zoteroLocalGet(
       `/api/users/0/collections/${encodeURIComponent(collectionKey)}/items?limit=100&start=${start}`
     );
     if (!Array.isArray(batch) || !batch.length) break;
-    all.push(...batch);
+    for (const it of batch) addItem(it);
     if (batch.length < 100) break;
     start += 100;
   }
-  // Fetch PDF attachment annotation children for each top-level parent
-  const extraChildren = [];
-  for (const it of all) {
+
+  // Hop 1: Top-level collection items (journalArticle, book, etc.) do NOT return child PDFs/notes
+  // inside /collections/{key}/items in Zotero API v3 — fetch /items/{parentKey}/children first!
+  const topParents = [...byKey.values()].filter((it) => {
     const d = it.data || it;
-    if (d.itemType === "attachment" && /pdf/i.test(String(d.contentType || ""))) {
+    return d.itemType && !["attachment", "note", "annotation"].includes(d.itemType);
+  });
+  for (const parent of topParents) {
+    const pk = parent.key || (parent.data && parent.data.key);
+    if (!pk) continue;
+    try {
+      const ch = await zoteroLocalGet(`/api/users/0/items/${encodeURIComponent(pk)}/children?limit=100`);
+      if (Array.isArray(ch)) for (const c of ch) addItem(c);
+    } catch (_) {}
+  }
+
+  // Hop 2: Fetch PDF annotation children for every PDF attachment discovered (direct or via Hop 1)
+  const pdfAttachments = [...byKey.values()].filter((it) => {
+    const d = it.data || it;
+    return d.itemType === "attachment" && /pdf/i.test(String(d.contentType || ""));
+  });
+  for (const att of pdfAttachments) {
+    const ak = att.key || (att.data && att.data.key);
+    if (!ak) continue;
+    let aStart = 0;
+    while (aStart < 500) {
       try {
-        const ch = await zoteroLocalGet(`/api/users/0/items/${encodeURIComponent(it.key || d.key)}/children?limit=100`);
-        if (Array.isArray(ch)) extraChildren.push(...ch);
-      } catch (_) {}
+        const ch = await zoteroLocalGet(`/api/users/0/items/${encodeURIComponent(ak)}/children?limit=100&start=${aStart}`);
+        if (!Array.isArray(ch) || !ch.length) break;
+        for (const c of ch) addItem(c);
+        if (ch.length < 100) break;
+        aStart += 100;
+      } catch (_) {
+        break;
+      }
     }
   }
-  return [...all, ...extraChildren];
+  return [...byKey.values()];
 }
 
 // ── Modals: Folder Picker, Multi-Select, Scope Picker, Export, Confirm, Guide ─
@@ -2107,7 +2152,7 @@ class TaxonomyConstellationPlugin extends Plugin {
         new Notice("No _Triage_Reports/ files found in vault.");
         return;
       }
-      new MultiSelectNotesModal(this.app, reports, (picked) => this.harvestFilesIntoView(picked, `Triage Report (${picked[0].basename})`, view)).open();
+      new MultiSelectNotesModal(this.app, reports, (picked) => this.harvestTriageReportsIntoView(picked, view)).open();
       return;
     }
     if (choice.kind === "zotero-collection") {
@@ -2161,18 +2206,95 @@ class TaxonomyConstellationPlugin extends Plugin {
     await this.harvestFilesIntoView(files, folderPath || "Vault Root", view);
   }
 
-  async harvestFilesIntoView(files, scopeLabel, view) {
+  async harvestTriageReportsIntoView(reportFiles, view) {
+    if (!Array.isArray(reportFiles) || !reportFiles.length) return;
+    const allMd = this.app.vault.getMarkdownFiles();
+    const byPath = new Map(allMd.map((f) => [f.path.toLowerCase(), f]));
+    const byBase = new Map();
+    const byNormBase = new Map();
+    const normTitle = (s) => String(s || "").toLowerCase().replace(/^@/, "").replace(/[^a-z0-9]+/g, "");
+    for (const f of allMd) {
+      const bLower = f.basename.toLowerCase();
+      if (!byBase.has(bLower)) byBase.set(bLower, f);
+      const nb = normTitle(f.basename);
+      if (nb && !byNormBase.has(nb)) byNormBase.set(nb, f);
+    }
+
+    const resolvedMap = new Map();
+    const extraProfiles = [];
+    for (const rf of reportFiles) {
+      resolvedMap.set(rf.path, rf);
+      const txt = await this.app.vault.cachedRead(rf);
+      const meta = Core.harvestTriageReportMeta(txt, { path: rf.path });
+
+      // Reload embedded Methodology Pack Research Objectives if present
+      if (meta && meta.pack) {
+        const rawProfs = Array.isArray(meta.pack.objectives)
+          ? meta.pack.objectives
+          : meta.pack.objective
+          ? [meta.pack.objective]
+          : [];
+        for (const p of rawProfs) {
+          if (p && p.id && !extraProfiles.some((x) => x.id === p.id)) extraProfiles.push(p);
+        }
+      }
+
+      // Resolve every Paper row in the Triage Report back to its actual vault note
+      for (const row of (meta && meta.sourceHealth) || []) {
+        const candidates = [row.linkTarget, row.title].filter(Boolean);
+        let found = null;
+        for (const cand of candidates) {
+          const clean = String(cand).replace(/\.md$/i, "").trim();
+          const low = clean.toLowerCase();
+          found =
+            byPath.get(`${low}.md`) ||
+            byPath.get(low) ||
+            byBase.get(low) ||
+            byBase.get(`@${low}`) ||
+            byNormBase.get(normTitle(clean)) ||
+            null;
+          if (found) break;
+        }
+        if (found) resolvedMap.set(found.path, found);
+      }
+
+      // Fallback: if report scope names a folder (e.g. "Batch Highlight Folder: Zing_Test_Sandbox (6 notes)"), include matching folder files
+      if (resolvedMap.size <= reportFiles.length && meta && meta.scope) {
+        const folderM = /Folder:\s*([^(]+?)(?:\s*\(|$)/i.exec(meta.scope);
+        if (folderM) {
+          const fHint = folderM[1].trim().toLowerCase();
+          for (const f of allMd) {
+            if (f.path.toLowerCase().includes(`/${fHint}/`) || f.path.toLowerCase().startsWith(`${fHint}/`)) {
+              resolvedMap.set(f.path, f);
+            }
+          }
+        }
+      }
+    }
+
+    const label = reportFiles.length === 1 ? `Triage Report (${reportFiles[0].basename})` : `${reportFiles.length} Triage Reports`;
+    await this.harvestFilesIntoView([...resolvedMap.values()], label, view, { extraProfiles });
+  }
+
+  async harvestFilesIntoView(files, scopeLabel, view, { extraProfiles = [] } = {}) {
     const notice = new Notice(`Harvesting epistemic atoms from ${files.length} notes...`, 0);
     try {
       const markdownNotes = [];
       const zotKeys = new Set();
+      const addZotKeysFromContent = (content) => {
+        const fmRe = /zotero[_-]key:\s*["']?([A-Za-z0-9]{8})["']?/gi;
+        const uriRe = /(?:zotero:\/\/select\/(?:library|groups\/\d+)\/items\/|zotero\.org(?:\/|%2F)(?:users|groups)(?:\/|%2F)\d+(?:\/|%2F)items(?:\/|%2F))([A-Za-z0-9]{8})/gi;
+        let m;
+        while ((m = fmRe.exec(content)) !== null) zotKeys.add(m[1].toUpperCase());
+        while ((m = uriRe.exec(content)) !== null) zotKeys.add(m[1].toUpperCase());
+      };
+
       for (const f of files) {
         const content = await this.app.vault.cachedRead(f);
         if (!content || (!content.includes("[!tnt-") && !content.includes("<mark") && !content.includes("background-color:") && !content.includes("text-decoration-color:") && !content.includes("tpt_visual_book") && !content.includes("tpt-batch-report-v1") && !content.includes("data-annotation="))) {
           continue;
         }
-        const zm = /zotero[_-]key:\s*["']?([A-Za-z0-9]{8})["']?/i.exec(content);
-        if (zm) zotKeys.add(zm[1].toUpperCase());
+        addZotKeysFromContent(content);
         markdownNotes.push({ path: f.path, content });
       }
 
@@ -2204,7 +2326,12 @@ class TaxonomyConstellationPlugin extends Plugin {
         resolution: this.settings.louvainResolution,
         excludeArchivalSlot8FromClaims: this.settings.excludeArchivalSlot8,
       });
-      view.loadCorpusBundle({ corpus, offlineGraph: graph, activeProfiles: this.resolveActiveProfiles() });
+      const baseProfiles = this.resolveActiveProfiles();
+      const mergedProfiles = [...baseProfiles];
+      for (const p of extraProfiles || []) {
+        if (p && p.id && !mergedProfiles.some((x) => x.id === p.id)) mergedProfiles.push(p);
+      }
+      view.loadCorpusBundle({ corpus, offlineGraph: graph, activeProfiles: mergedProfiles });
     } finally {
       notice.hide();
     }
@@ -2344,9 +2471,12 @@ class TaxonomyConstellationPlugin extends Plugin {
       new Notice("Zotero numeric user/group library ID unavailable for Web API write-back.");
       return;
     }
-    const base = `https://api.zotero.org/${srcA.zotero.libraryType === "groups" ? "groups" : "users"}/${userId}/items`;
-    const uriA = `http://zotero.org/users/${userId}/items/${srcA.zotero.parentKey}`;
-    const uriB = `http://zotero.org/users/${userId}/items/${srcB.zotero.parentKey}`;
+    const libSegA = srcA.zotero.libraryType === "groups" ? "groups" : "users";
+    const libSegB = srcB.zotero.libraryType === "groups" ? "groups" : "users";
+    const libIdB = srcB.zotero.libraryId && srcB.zotero.libraryId !== "0" ? srcB.zotero.libraryId : userId;
+    const base = `https://api.zotero.org/${libSegA}/${userId}/items`;
+    const uriA = `http://zotero.org/${libSegA}/${userId}/items/${srcA.zotero.parentKey}`;
+    const uriB = `http://zotero.org/${libSegB}/${libIdB}/items/${srcB.zotero.parentKey}`;
     const headers = { "Zotero-API-Key": apiKey, "Zotero-API-Version": "3", "Content-Type": "application/json" };
     try {
       for (const [key, targetUri] of [[srcA.zotero.parentKey, uriB], [srcB.zotero.parentKey, uriA]]) {

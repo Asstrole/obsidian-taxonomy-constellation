@@ -5942,12 +5942,20 @@ const ConstellationCore = (() => {
     const atoms = [];
     const pendingObjectives = [];
 
-    // Track nearest heading for each line
+    // Track nearest heading for each line (strip HTML/data-annotation markup so wikilinks stay clean)
     const headingAtLine = new Array(lines.length + 1).fill("");
     let curHeading = "";
     for (let idx = 0; idx < lines.length; idx++) {
       const hm = /^#{1,6}\s+(.+?)\s*$/.exec(lines[idx]);
-      if (hm) curHeading = hm[1].replace(/[#*`]/g, "").trim();
+      if (hm) {
+        const cleanH = stripTags(hm[1])
+          .replace(/[#*`|\[\]]+/g, "")
+          .replace(/^["\u201C]+|["\u201D]+$/g, "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 100);
+        curHeading = cleanH;
+      }
       headingAtLine[idx + 1] = curHeading;
     }
 
@@ -6280,9 +6288,46 @@ const ConstellationCore = (() => {
 
       let slotObj = null;
       let colorHex = "";
-      if (annMeta && annMeta.color) {
-        colorHex = validHex(annMeta.color, "");
-        slotObj = matchColorToSlot(colorHex, "", slots);
+      let anchorSubphrase = "";
+      let emphasis = "base";
+      let secondarySlotObj = null;
+      if (annMeta) {
+        if (annMeta.color) {
+          colorHex = validHex(annMeta.color, "");
+          slotObj = matchColorToSlot(colorHex, "", slots);
+        }
+        // Inspect inner colored spans inside ZotFlow/Zotero data-annotation quotes:
+        // ignore Soft Gray dark-mode readable text (rgb(126,131,134)/#7E8386) and promote
+        // explicit inner colored phrases as anchorSubphrase (or primary slot if annMeta.color was absent).
+        const innerColorRe = /<span\b[^>]*style=["'](?:[^"']*[;\s])?color:\s*([^;"']+)[^"']*["'][^>]*>([\s\S]*?)<\/span>/gi;
+        let icm;
+        const innerColored = [];
+        while ((icm = innerColorRe.exec(innerHtml)) !== null) {
+          const irgba = parseColorRgba(icm[1]);
+          if (!irgba) continue;
+          const ichroma = Math.max(irgba.r, irgba.g, irgba.b) - Math.min(irgba.r, irgba.g, irgba.b);
+          const itxt = stripTags(icm[2]);
+          if (ichroma < 28 || !itxt || itxt.length < 3) continue;
+          const islot = matchColorToSlot(irgba.hex, "", slots);
+          if (islot) innerColored.push({ slot: islot, text: itxt, hex: irgba.hex });
+        }
+        if (!slotObj && innerColored.length) {
+          // Pick longest colored inner phrase as primary slot when outer data-annotation omitted color
+          innerColored.sort((a, b) => b.text.length - a.text.length);
+          slotObj = innerColored[0].slot;
+          colorHex = innerColored[0].hex;
+        } else if (slotObj && innerColored.length) {
+          const bestInner = innerColored.sort((a, b) => b.text.length - a.text.length)[0];
+          anchorSubphrase = bestInner.text;
+          emphasis = "anchor";
+          if (String(bestInner.slot.num) !== String(slotObj.num)) {
+            secondarySlotObj = bestInner.slot;
+          }
+        }
+        if (!slotObj) {
+          slotObj = slotByNum.get("1") || slots[0];
+          colorHex = slotObj.hex;
+        }
       } else if (kind === "mark") {
         slotObj = matchColorToSlot("", rawColorOrClass, slots);
         if (!slotObj) return;
@@ -6298,9 +6343,6 @@ const ConstellationCore = (() => {
       }
 
       // Check for layered inner <u style="text-decoration-color: ...">
-      let anchorSubphrase = "";
-      let emphasis = "base";
-      let secondarySlotObj = null;
       if (kind === "mark" || kind === "bg") {
         const innerUM = /<u\b[^>]*style=["'][^"']*text-decoration-color:\s*([^;"']+)[^"']*["'][^>]*>([\s\S]*?)<\/u>/i.exec(
           innerHtml
@@ -6329,8 +6371,20 @@ const ConstellationCore = (() => {
 
       if (annMeta) {
         if (annMeta.annotationKey) zoteroAnnotationKey = String(annMeta.annotationKey);
-        if (annMeta.pageLabel != null) pageLabel = String(annMeta.pageLabel);
+        if (annMeta.pageLabel != null && String(annMeta.pageLabel).trim()) pageLabel = String(annMeta.pageLabel).trim();
+        else if (annMeta.citationItem && annMeta.citationItem.locator != null) pageLabel = String(annMeta.citationItem.locator).trim();
         if (annMeta.position && Array.isArray(annMeta.position.rects)) rects = annMeta.position.rects;
+        if (annMeta.citationItem && Array.isArray(annMeta.citationItem.uris) && annMeta.citationItem.uris[0]) {
+          const parentM = /\/(users|groups)\/(\d+)\/items\/([A-Za-z0-9]{8})/i.exec(String(annMeta.citationItem.uris[0]));
+          if (parentM) {
+            if (!rawSource.zotero.parentKey) rawSource.zotero.parentKey = parentM[3].toUpperCase();
+            if (!rawSource.zotero.libraryId || rawSource.zotero.libraryId === "0") {
+              rawSource.zotero.libraryType = parentM[1].toLowerCase() === "groups" ? "groups" : "users";
+              rawSource.zotero.libraryId = parentM[2];
+              rawSource.zotero.libPath = parentM[1].toLowerCase() === "groups" ? `groups/${parentM[2]}` : "library";
+            }
+          }
+        }
         if (annMeta.attachmentURI) {
           const attM = /\/items\/([A-Za-z0-9]+)/.exec(String(annMeta.attachmentURI));
           if (attM) zoteroAttachmentKey = attM[1];
@@ -6367,11 +6421,43 @@ const ConstellationCore = (() => {
       });
     };
 
-    // Pass 2.1: Outer data-annotation spans
+    // Pass 2.1: Tag-depth-balanced outer data-annotation spans (supports nested Note-Taker colored <span> tags)
     {
-      const re = /<span\b([^>]*class=["'][^"']*(?:highlight|underline)[^"']*["'][^>]*data-annotation=["'][^"']+["'][^>]*)>([\s\S]*?)<\/span>/gi;
-      let m;
-      while ((m = re.exec(src)) !== null) handleInlineMatch(m, "zotero-span", "", m[1], m[2]);
+      const openRe = /<span\b([^>]*data-annotation=["'][^"']+["'][^>]*)>/gi;
+      const tagTokenRe = /<span\b[^>]*>|<\/span>/gi;
+      let om;
+      while ((om = openRe.exec(src)) !== null) {
+        const attrs = om[1] || "";
+        if (!/class=["'][^"']*(?:highlight|underline)[^"']*["']/i.test(attrs)) continue;
+        const start = om.index;
+        const innerStart = start + om[0].length;
+        const scanLimit = Math.min(src.length, innerStart + 24000);
+        tagTokenRe.lastIndex = innerStart;
+        let depth = 1;
+        let closeStart = -1;
+        let closeEnd = -1;
+        let tm;
+        while ((tm = tagTokenRe.exec(src)) !== null) {
+          if (tm.index >= scanLimit) break;
+          if (tm[0].startsWith("</")) {
+            depth--;
+            if (depth === 0) {
+              closeStart = tm.index;
+              closeEnd = tm.index + tm[0].length;
+              break;
+            }
+          } else {
+            depth++;
+          }
+        }
+        if (closeStart < 0) continue;
+        const fullMatch = src.slice(start, closeEnd);
+        const innerHtml = src.slice(innerStart, closeStart);
+        const syntheticMatch = [fullMatch];
+        syntheticMatch.index = start;
+        handleInlineMatch(syntheticMatch, "zotero-span", "", attrs, innerHtml);
+        openRe.lastIndex = closeEnd;
+      }
     }
     // Pass 2.2: <mark class="hl-...">
     {
@@ -6429,12 +6515,15 @@ const ConstellationCore = (() => {
   function extractTaggedJsonBlock(rawText, schemaTags) {
     const s = String(rawText || "");
     const tags = Array.isArray(schemaTags) ? schemaTags : [schemaTags];
-    const fenceRe = /```(?:json)?\s*([\s\S]*?)\s*```/gi;
+    // Support both ```json and tagged info strings like ```json tpt-methodology-pack-v1
+    const fenceRe = /```[^\n]*\r?\n([\s\S]*?)```/gi;
     let m;
     while ((m = fenceRe.exec(s)) !== null) {
+      const body = String(m[1] || "").trim();
+      if (!body.startsWith("{")) continue;
       try {
-        const obj = JSON.parse(m[1]);
-        if (obj && typeof obj === "object" && (!tags.length || tags.includes(obj.schema) || obj.palette || obj.objectives || obj.slots)) {
+        const obj = JSON.parse(body);
+        if (obj && typeof obj === "object" && (!tags.length || tags.includes(obj.schema) || obj.palette || obj.objectives || obj.objective || obj.slots)) {
           return obj;
         }
       } catch (_) {}
@@ -6453,35 +6542,131 @@ const ConstellationCore = (() => {
     const src = String(rawText || "");
     const { fm } = parseYamlFrontmatter(src);
     const isBatchMd = fm.tpt_schema === "tpt-batch-report-v1" || /Full Triage Run Report/i.test(src);
-    if (!isBatchMd) return { isReport: false, path: meta.path || "", pack: null, sourceHealth: [] };
+    if (!isBatchMd) return { isReport: false, path: meta.path || "", scope: "", pack: null, sourceHealth: [] };
 
     const packObj = extractTaggedJsonBlock(src, ["tpt-methodology-pack-v1", "research-objective-v1", "tnt-palette-v1"]);
     const sourceHealth = [];
-    // Extract per-source health rows from Markdown table without harvesting them as quote atoms
-    const rowRe = /^\|\s*([^|\n]+?)\s*\|\s*(\d+)\s*\/\s*(\d+)[^|\n]*\|\s*([^|\n]*?)\s*\|\s*([^|\n]*?(?:Healthy|Warn|Error|Skipped)[^|\n]*)\s*\|/gim;
-    let m;
-    while ((m = rowRe.exec(src)) !== null) {
-      const titleRaw = stripTags(m[1]).replace(/^\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/, (_, a, b) => b || a).trim();
-      const covM = /(\d+(?:\.\d+)?)%/.exec(m[4] || "");
-      const statusTxt = String(m[5] || "").toLowerCase();
-      const auditHealth = statusTxt.includes("error")
-        ? "error"
-        : statusTxt.includes("warn")
-        ? "warn"
-        : "healthy";
-      if (titleRaw && !/^paper|source|item$/i.test(titleRaw)) {
-        sourceHealth.push({
-          title: titleRaw,
-          bodyCoveragePct: covM ? Number(covM[1]) : null,
-          auditHealth,
-          reportPath: meta.path || "",
-        });
+    const seenTitles = new Set();
+
+    // Parse 4..8 column Per-PDF / Per-Note Self-Audit tables (handles both compact 4-col and full 7-col 1.8+/1.9+ reports)
+    const reportLines = src.replace(/\r\n?/g, "\n").split("\n");
+    let inPaperTable = false;
+    for (const rawLine of reportLines) {
+      const ln = rawLine.trim();
+      if (!ln.startsWith("|")) {
+        if (inPaperTable && ln.length > 0) inPaperTable = false;
+        continue;
       }
+      const splitTableCells = (rowStr) => {
+        const inner = rowStr.replace(/^\|/, "").replace(/\|$/, "");
+        const out = [];
+        let cur = "";
+        let wikiDepth = 0;
+        for (let ci = 0; ci < inner.length; ci++) {
+          const ch = inner[ci];
+          const next = inner[ci + 1];
+          if (ch === "[" && next === "[") {
+            wikiDepth++;
+            cur += "[[";
+            ci++;
+            continue;
+          }
+          if (ch === "]" && next === "]" && wikiDepth > 0) {
+            wikiDepth--;
+            cur += "]]";
+            ci++;
+            continue;
+          }
+          if (ch === "\\" && next === "|") {
+            cur += "|";
+            ci++;
+            continue;
+          }
+          if (ch === "|" && wikiDepth === 0) {
+            out.push(cur.trim());
+            cur = "";
+            continue;
+          }
+          cur += ch;
+        }
+        out.push(cur.trim());
+        return out;
+      };
+      const cells = splitTableCells(ln);
+      if (cells.length < 4) continue;
+      // Header detection
+      const h0 = stripTags(cells[0]);
+      if (/^(?:paper|source|item|document|note)$/i.test(h0)) {
+        inPaperTable = true;
+        continue;
+      }
+      if (/^(?:slot|parameter|metric|tier|category)$/i.test(h0)) {
+        inPaperTable = false;
+        continue;
+      }
+      // Separator row (| :--- | :---: |)
+      if (cells.every((c) => /^[:\-—\s]+$/.test(c))) continue;
+      // Only accept rows inside a Paper/Source table, or standalone audit rows carrying Verified/Drop counts (X / Y)
+      const lastCell = cells[cells.length - 1] || "";
+      const hasVerifiedDropCol = cells.slice(1, -1).some((c) => /\d+\s*\/\s*\d+/.test(c));
+      const looksLikeAuditRow =
+        inPaperTable ||
+        (hasVerifiedDropCol && /(?:healthy|warn|error|skipped|check|spans|✅|⚠️|❌|⏭)/i.test(lastCell));
+      if (!looksLikeAuditRow) continue;
+      if (/^`?(?:[1-9]|soft)`?$/i.test(h0)) continue;
+
+      const rawFirst = cells[0];
+      let linkTarget = "";
+      const wikiM = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/.exec(rawFirst);
+      const mdLinkM = /\[([^\]]+)\]\(([^)]+)\)/.exec(rawFirst);
+      let titleRaw = stripTags(rawFirst);
+      if (wikiM) {
+        linkTarget = wikiM[1].trim();
+        titleRaw = (wikiM[2] || wikiM[1]).trim();
+      } else if (mdLinkM) {
+        titleRaw = stripTags(mdLinkM[1]);
+        linkTarget = decodeURIComponent(mdLinkM[2].trim());
+      }
+      titleRaw = titleRaw.replace(/^\*\*|\*\*$/g, "").trim();
+      if (!titleRaw || seenTitles.has(titleRaw.toLowerCase())) continue;
+      seenTitles.add(titleRaw.toLowerCase());
+
+      // Find Body Cov % cell (prefer column containing X/Y (Z%) after Verified/Drop)
+      let bodyCoveragePct = null;
+      for (let ci = 1; ci < cells.length - 1; ci++) {
+        const cTxt = cells[ci];
+        if (ci >= 2 && /\d+\s*\/\s*\d+\s*\((\d+(?:\.\d+)?)%\)/.test(cTxt)) {
+          bodyCoveragePct = Number(RegExp.$1);
+        }
+      }
+      if (bodyCoveragePct == null) {
+        const covM = /(\d+(?:\.\d+)?)%/.exec(cells[Math.min(3, cells.length - 2)] || "");
+        if (covM) bodyCoveragePct = Number(covM[1]);
+      }
+
+      const statusTxt = lastCell.toLowerCase();
+      const auditHealth =
+        statusTxt.includes("error") || lastCell.includes("❌")
+          ? "error"
+          : statusTxt.includes("warn") || lastCell.includes("⚠️") || /\bcheck\b/.test(statusTxt)
+          ? "warn"
+          : statusTxt.includes("skipped") || lastCell.includes("⏭")
+          ? "skipped"
+          : "healthy";
+
+      sourceHealth.push({
+        title: titleRaw,
+        linkTarget,
+        bodyCoveragePct,
+        auditHealth,
+        reportPath: meta.path || "",
+      });
     }
 
     return {
       isReport: true,
       path: String(meta.path || ""),
+      scope: String(fm.scope || ""),
       pack: packObj,
       sourceHealth,
     };
@@ -8241,16 +8426,46 @@ const ConstellationCore = (() => {
 
   // ── Guard 3: Cross-Discipline Jingle-Jangle Semantics Guard ───────────────
 
-  function buildContextVectorForTerm(termId, sourceIdSet, atoms) {
-    const vec = new Map();
-    const targetWords = termId.split(" ");
-    for (const a of atoms) {
-      if (sourceIdSet && !sourceIdSet.has(a.sourceId)) continue;
-      const toks = (a.verbatimQuote.toLowerCase().match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu) || [])
+  function buildAtomTokenIndex(atoms) {
+    const atomTokens = new Array(atoms.length);
+    const postings = new Map(); // lemma -> number[] (atom indices)
+    for (let idx = 0; idx < atoms.length; idx++) {
+      const a = atoms[idx];
+      const toks = (String(a.verbatimQuote || "").toLowerCase().match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu) || [])
         .map(lemmatizeToken);
+      atomTokens[idx] = toks;
+      const seenInAtom = new Set();
+      for (let t = 0; t < toks.length; t++) {
+        const w = toks[t];
+        if (!w || seenInAtom.has(w)) continue;
+        seenInAtom.add(w);
+        let arr = postings.get(w);
+        if (!arr) {
+          arr = [];
+          postings.set(w, arr);
+        }
+        arr.push(idx);
+      }
+    }
+    return { atomTokens, postings };
+  }
+
+  function buildContextVectorForTermIndexed(termId, sourceIdSet, atoms, tokenIndex) {
+    const vec = new Map();
+    const targetWords = String(termId || "").split(" ").filter(Boolean);
+    if (!targetWords.length) return vec;
+    const candidateIdxs = tokenIndex.postings.get(targetWords[0]);
+    if (!candidateIdxs || !candidateIdxs.length) return vec;
+
+    for (let ci = 0; ci < candidateIdxs.length; ci++) {
+      const idx = candidateIdxs[ci];
+      const a = atoms[idx];
+      if (sourceIdSet && !sourceIdSet.has(a.sourceId)) continue;
+      const toks = tokenIndex.atomTokens[idx];
       for (let i = 0; i < toks.length; i++) {
+        if (toks[i] !== targetWords[0]) continue;
         let match = true;
-        for (let k = 0; k < targetWords.length; k++) {
+        for (let k = 1; k < targetWords.length; k++) {
           if (toks[i + k] !== targetWords[k]) {
             match = false;
             break;
@@ -8274,6 +8489,31 @@ const ConstellationCore = (() => {
     const atoms = Array.isArray(corpus && corpus.atoms) ? corpus.atoms : [];
     const jingleWarnings = new Map(); // `${termId}|${cA}|${cB}` -> { cosine, penalty }
     const jangleAliases = Object.assign({}, (conceptData && conceptData.aliases) || {});
+    const tokenIndex = buildAtomTokenIndex(atoms);
+
+    // Pre-index Slot 5 definition atoms per conceptId for O(1) lookup
+    const slot5AtomsByConcept = new Map();
+    const slot5TokCache = new Map();
+    for (let idx = 0; idx < atoms.length; idx++) {
+      const a = atoms[idx];
+      if (String(a.slotNum) !== "5" || !Array.isArray(a.concepts)) continue;
+      for (const cid of a.concepts) {
+        let arr = slot5AtomsByConcept.get(cid);
+        if (!arr) {
+          arr = [];
+          slot5AtomsByConcept.set(cid, arr);
+        }
+        arr.push(idx);
+      }
+    }
+    const getSlot5Toks = (idx) => {
+      let s = slot5TokCache.get(idx);
+      if (!s) {
+        s = quickTokenSet(atoms[idx].verbatimQuote);
+        slot5TokCache.set(idx, s);
+      }
+      return s;
+    };
 
     // 1. Jangle second-order distributional context similarity across top concepts
     const topConcepts = [...((conceptData && conceptData.concepts) || new Map()).values()]
@@ -8281,7 +8521,7 @@ const ConstellationCore = (() => {
       .slice(0, 60);
     const globalCtx = new Map();
     for (const c of topConcepts) {
-      globalCtx.set(c.conceptId, buildContextVectorForTerm(c.conceptId, null, atoms));
+      globalCtx.set(c.conceptId, buildContextVectorForTermIndexed(c.conceptId, null, atoms, tokenIndex));
     }
     for (let i = 0; i < topConcepts.length; i++) {
       for (let j = i + 1; j < topConcepts.length; j++) {
@@ -8296,31 +8536,31 @@ const ConstellationCore = (() => {
       }
     }
 
-    // 2. Jingle polysemy detector across cluster pairs (unigrams are susceptible to cross-field polysemy;
-    // multi-word scientific compounds like "vascular spasm" or "calibration friction" are self-disambiguating)
-    const evaluateJingleForPair = (termId, setA, setB) => {
-      const isMultiWord = String(termId || "").trim().includes(" ");
-      if (isMultiWord) {
-        return { isPolysemous: false, contextCosine: 1.0, gamma: 1.0 };
+    // 2. Jingle polysemy detector across cluster pairs (pre-computed once per (cluster, unigram))
+    const scoreJingleVectors = (termId, ctxA, ctxB, setA, setB) => {
+      if (ctxA.size < 2 || ctxB.size < 2) {
+        return { isPolysemous: false, contextCosine: 0, gamma: 1.0 };
       }
-      const ctxA = buildContextVectorForTerm(termId, setA, atoms);
-      const ctxB = buildContextVectorForTerm(termId, setB, atoms);
       const ctxCos = cosineSparse(ctxA, ctxB);
-
-      // Check Slot 5 definition lemma overlap
-      const slot5A = new Set();
-      const slot5B = new Set();
-      for (const a of atoms) {
-        if (String(a.slotNum) !== "5") continue;
-        if (!a.concepts || !a.concepts.includes(termId)) continue;
-        const toks = quickTokenSet(a.verbatimQuote);
-        if (setA.has(a.sourceId)) for (const t of toks) if (t !== termId) slot5A.add(t);
-        if (setB.has(a.sourceId)) for (const t of toks) if (t !== termId) slot5B.add(t);
-      }
       let defOverlap = 0;
-      for (const t of slot5A) if (slot5B.has(t)) defOverlap++;
-
-      const isPolysemous = ctxA.size >= 2 && ctxB.size >= 2 && ctxCos < 0.12 && defOverlap === 0;
+      if (ctxCos < 0.12) {
+        const s5Idxs = slot5AtomsByConcept.get(termId) || [];
+        if (s5Idxs.length) {
+          const slot5A = new Set();
+          const slot5B = new Set();
+          for (const idx of s5Idxs) {
+            const sid = atoms[idx].sourceId;
+            const inA = setA.has(sid);
+            const inB = setB.has(sid);
+            if (!inA && !inB) continue;
+            const toks = getSlot5Toks(idx);
+            if (inA) for (const t of toks) if (t !== termId) slot5A.add(t);
+            if (inB) for (const t of toks) if (t !== termId) slot5B.add(t);
+          }
+          for (const t of slot5A) if (slot5B.has(t)) { defOverlap++; break; }
+        }
+      }
+      const isPolysemous = ctxCos < 0.12 && defOverlap === 0;
       return {
         isPolysemous,
         contextCosine: Math.round(ctxCos * 1000) / 1000,
@@ -8328,18 +8568,44 @@ const ConstellationCore = (() => {
       };
     };
 
+    const evaluateJingleForPair = (termId, setA, setB) => {
+      const isMultiWord = String(termId || "").trim().includes(" ");
+      if (isMultiWord) {
+        return { isPolysemous: false, contextCosine: 1.0, gamma: 1.0 };
+      }
+      const ctxA = buildContextVectorForTermIndexed(termId, setA, atoms, tokenIndex);
+      const ctxB = buildContextVectorForTermIndexed(termId, setB, atoms, tokenIndex);
+      return scoreJingleVectors(termId, ctxA, ctxB, setA, setB);
+    };
+
     if (Array.isArray(communities) && communities.length >= 2) {
+      const unigramTop = topConcepts.filter((c) => !String(c.conceptId || "").trim().includes(" "));
+      const commSets = communities.map((c) => new Set(c.memberSourceIds));
+      // Precompute context vectors ONCE per (clusterIdx, unigram) instead of O(K^2 * C * A)
+      const clusterCtxCache = communities.map(() => new Map());
       for (let i = 0; i < communities.length; i++) {
+        const setI = commSets[i];
+        const mapI = clusterCtxCache[i];
+        for (const c of unigramTop) {
+          const v = buildContextVectorForTermIndexed(c.conceptId, setI, atoms, tokenIndex);
+          if (v.size >= 2) mapI.set(c.conceptId, v);
+        }
+      }
+      for (let i = 0; i < communities.length; i++) {
+        const mapI = clusterCtxCache[i];
+        if (!mapI.size) continue;
         for (let j = i + 1; j < communities.length; j++) {
+          const mapJ = clusterCtxCache[j];
+          if (!mapJ.size) continue;
           const cA = communities[i];
           const cB = communities[j];
-          const setA = new Set(cA.memberSourceIds);
-          const setB = new Set(cB.memberSourceIds);
-          for (const c of topConcepts) {
-            const res = evaluateJingleForPair(c.conceptId, setA, setB);
+          for (const [termId, ctxA] of mapI.entries()) {
+            const ctxB = mapJ.get(termId);
+            if (!ctxB) continue;
+            const res = scoreJingleVectors(termId, ctxA, ctxB, commSets[i], commSets[j]);
             if (res.isPolysemous) {
-              jingleWarnings.set(`${c.conceptId}|${cA.clusterId}|${cB.clusterId}`, res);
-              jingleWarnings.set(`${c.conceptId}|${cB.clusterId}|${cA.clusterId}`, res);
+              jingleWarnings.set(`${termId}|${cA.clusterId}|${cB.clusterId}`, res);
+              jingleWarnings.set(`${termId}|${cB.clusterId}|${cA.clusterId}`, res);
             }
           }
         }
@@ -9005,28 +9271,80 @@ const ConstellationCore = (() => {
       return false;
     };
 
+    // Pre-index grounding atoms by (sourceId, conceptId) and fallback top atom per source
     const atomsBySource = new Map();
+    const atomsBySourceConcept = new Map(); // `${sourceId}|${conceptId}` -> atom[]
+    const bestFallbackBySource = new Map();
     for (const a of atoms) {
       if (a.attributionClass === "prior-literature-claim") continue;
+      const baseRank = (a.emphasis === "anchor" ? 0.5 : 0) + (!a.isAiFirstPass ? 0.2 : 0);
       if (!atomsBySource.has(a.sourceId)) atomsBySource.set(a.sourceId, []);
       atomsBySource.get(a.sourceId).push(a);
+      const curFb = bestFallbackBySource.get(a.sourceId);
+      if (!curFb || baseRank > curFb.rank) {
+        bestFallbackBySource.set(a.sourceId, { atom: a, rank: baseRank });
+      }
+      const cs = a.concepts || [];
+      for (let ci = 0; ci < cs.length; ci++) {
+        const key = `${a.sourceId}|${cs[ci]}`;
+        let arr = atomsBySourceConcept.get(key);
+        if (!arr) {
+          arr = [];
+          atomsBySourceConcept.set(key, arr);
+        }
+        arr.push(a);
+      }
     }
 
+    const bestAtomMemo = new Map();
     const findBestGroundingAtom = (sourceId, term1, term2) => {
-      const list = atomsBySource.get(sourceId) || [];
+      const mKey = `${sourceId}|${term1}|${term2}`;
+      if (bestAtomMemo.has(mKey)) return bestAtomMemo.get(mKey);
+      const list1 = atomsBySourceConcept.get(`${sourceId}|${term1}`);
+      const list2 = atomsBySourceConcept.get(`${sourceId}|${term2}`);
       let best = null;
       let bestSc = -1;
-      for (const a of list) {
-        const cs = a.concepts || [];
-        const has1 = cs.includes(term1);
-        const has2 = cs.includes(term2);
+      const evalAtom = (a, has1, has2) => {
         const sc = (has1 && has2 ? 4 : has1 || has2 ? 2 : 0) + (a.emphasis === "anchor" ? 0.5 : 0) + (!a.isAiFirstPass ? 0.2 : 0);
         if (sc > bestSc) {
           bestSc = sc;
           best = a;
         }
+      };
+      if (list1 && list1.length) {
+        const set2 = list2 && list2.length ? new Set(list2) : null;
+        for (let i = 0; i < list1.length; i++) {
+          const a = list1[i];
+          evalAtom(a, true, Boolean(set2 && set2.has(a)));
+        }
       }
+      if (list2 && list2.length && bestSc < 4) {
+        for (let i = 0; i < list2.length; i++) {
+          evalAtom(list2[i], false, true);
+        }
+      }
+      if (!best) {
+        const fb = bestFallbackBySource.get(sourceId);
+        best = fb ? fb.atom : null;
+      }
+      bestAtomMemo.set(mKey, best);
       return best;
+    };
+
+    const conceptWordSets = new Map();
+    const getWordSet = (term) => {
+      let s = conceptWordSets.get(term);
+      if (!s) {
+        s = new Set(String(term).split(" "));
+        conceptWordSets.set(term, s);
+      }
+      return s;
+    };
+    const shareWord = (t1, t2) => {
+      const s1 = getWordSet(t1);
+      const s2 = getWordSet(t2);
+      for (const w of s2) if (s1.has(w)) return true;
+      return false;
     };
 
     const roleMultiplier = (atomU, atomV) => {
@@ -9105,7 +9423,7 @@ const ConstellationCore = (() => {
             const pivU = pivotActivation.get(uId) || actU;
             const pivV = pivotActivation.get(vId) || actV;
 
-            // Candidate Pivots B active in both u and v (>= 0.28)
+            // Candidate Pivots B active in both u and v (>= 0.28), deterministically capped to top 24
             const pivots = [];
             for (const [b, bU] of pivU.entries()) {
               const bV = pivV.get(b) || 0;
@@ -9114,18 +9432,16 @@ const ConstellationCore = (() => {
                 const phraseBonus = cm && cm.words >= 2 ? 1.25 : 1.0;
                 const clusterCovP = cp.memberSourceIds.filter((sid) => (pivotActivation.get(sid)?.get(b) || 0) >= 0.2).length / cp.memberSourceIds.length;
                 const clusterCovQ = cq.memberSourceIds.filter((sid) => (pivotActivation.get(sid)?.get(b) || 0) >= 0.2).length / cq.memberSourceIds.length;
-                pivots.push({ b, bU, bV, pivotBoost: phraseBonus * (1 + 0.45 * Math.sqrt(clusterCovP * clusterCovQ)) });
+                const pivotBoost = phraseBonus * (1 + 0.45 * Math.sqrt(clusterCovP * clusterCovQ));
+                const cbB = (conceptBetweenness && conceptBetweenness[b]) || 0;
+                pivots.push({ b, bU, bV, pivotBoost, cbB, rank: Math.sqrt(bU * bV) * pivotBoost * (1 + 0.5 * cbB) });
               }
             }
             if (!pivots.length) continue;
+            pivots.sort((x, y) => y.rank - x.rank || x.b.localeCompare(y.b));
+            const topPivots = pivots.slice(0, 24);
 
-            const shareWord = (t1, t2) => {
-              const s1 = new Set(String(t1).split(" "));
-              for (const w of String(t2).split(" ")) if (s1.has(w)) return true;
-              return false;
-            };
-
-            // Distinctive constructs A in Cp and C in Cq
+            // Distinctive constructs A in Cp and C in Cq (deterministically capped to top 24 each)
             const candA = [];
             for (const [cA, aU] of actU.entries()) {
               if ((actP.get(cA) || 0) >= 0.40 && (actQ.get(cA) || 0) <= 0.12 && aU >= 0.25) {
@@ -9139,32 +9455,43 @@ const ConstellationCore = (() => {
               }
             }
             if (!candA.length || !candC.length) continue;
+            candA.sort((x, y) => y.aU - x.aU || x.cA.localeCompare(y.cA));
+            candC.sort((x, y) => y.cV - x.cV || x.cC.localeCompare(y.cC));
+            const topA = candA.slice(0, 24);
+            const topC = candC.slice(0, 24);
 
             let bestTriad = null;
-            for (const p of pivots) {
+            for (const p of topPivots) {
               const jKey = `${p.b}|${cp.clusterId}|${cq.clusterId}`;
               const jInfo = jingleGuard && jingleGuard.jingleWarnings && jingleGuard.jingleWarnings.get(jKey);
               const gammaJingle = jInfo ? jInfo.gamma : 1.0;
               const jingleWarning = Boolean(jInfo && jInfo.isPolysemous);
-              const cbB = (conceptBetweenness && conceptBetweenness[p.b]) || 0;
+              const pivFactor = gammaJingle * (1 + 0.5 * p.cbB) * (p.pivotBoost || 1.0);
 
-              for (const aItem of candA) {
+              // Hoist per-pivot grounding atom lookups outside the A x C inner product!
+              const validC = [];
+              for (const cItem of topC) {
+                if (cItem.cC === p.b || shareWord(cItem.cC, p.b)) continue;
+                const atomC = findBestGroundingAtom(vId, cItem.cC, p.b);
+                if (atomC) validC.push({ cItem, atomC });
+              }
+              if (!validC.length) continue;
+
+              for (const aItem of topA) {
                 if (aItem.cA === p.b || shareWord(aItem.cA, p.b)) continue;
-                for (const cItem of candC) {
-                  if (cItem.cC === p.b || cItem.cC === aItem.cA || shareWord(cItem.cC, p.b) || shareWord(aItem.cA, cItem.cC)) continue;
+                const atomA = findBestGroundingAtom(uId, aItem.cA, p.b);
+                if (!atomA) continue;
+
+                for (const vc of validC) {
+                  const cItem = vc.cItem;
+                  if (cItem.cC === aItem.cA || shareWord(aItem.cA, cItem.cC)) continue;
                   // Strict Undiscovered Novelty Invariant
                   if (pairAppearsTogetherInAnySource(aItem.cA, cItem.cC)) continue;
 
-                  const atomA = findBestGroundingAtom(uId, aItem.cA, p.b);
-                  const atomC = findBestGroundingAtom(vId, cItem.cC, p.b);
-                  if (!atomA || !atomC) continue;
-
-                  const psi = roleMultiplier(atomA, atomC);
+                  const psi = roleMultiplier(atomA, vc.atomC);
                   const rawScore =
-                    gammaJingle *
+                    pivFactor *
                     Math.pow(aItem.aU * p.bU * p.bV * cItem.cV, 0.25) *
-                    (1 + 0.5 * cbB) *
-                    (p.pivotBoost || 1.0) *
                     psi;
                   const score = Math.round(rawScore * 10000) / 10000;
                   if (score >= 0.34 && (!bestTriad || score > bestTriad.score)) {
@@ -9180,7 +9507,7 @@ const ConstellationCore = (() => {
                       constructC: disp(cItem.cC),
                       score,
                       atomIdA: atomA.atomId,
-                      atomIdC: atomC.atomId,
+                      atomIdC: vc.atomC.atomId,
                       jingleWarning,
                     };
                   }
@@ -13800,8 +14127,8 @@ const ConstellationCore = (() => {
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>${escapeHtml(briefTitle)}</title>
 <style>
-:root, [data-theme="dark"] { --bg:#05070a; --surface:#0c1018; --card:#111724; --border:#243047; --fg:#d6dce6; --muted:#8c98ad; --accent:#2ea8e5; }
-[data-theme="light"] { --bg:#f7f6f1; --surface:#ffffff; --card:#ffffff; --border:#cbd5e1; --fg:#0f172a; --muted:#475569; --accent:#2563eb; }
+:root, [data-theme="dark"] { color-scheme:dark; --bg:#05070a; --surface:#0c1018; --card:#111724; --border:#243047; --fg:#d6dce6; --muted:#8c98ad; --accent:#2ea8e5; }
+[data-theme="light"] { color-scheme:light; --bg:#f7f6f1; --surface:#ffffff; --card:#ffffff; --border:#cbd5e1; --fg:#0f172a; --muted:#475569; --accent:#2563eb; }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--fg); font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; font-size:14px; line-height:1.55; }
 .wrap { max-width:1180px; margin:0 auto; padding:22px 18px 48px; display:flex; flex-direction:column; gap:16px; }
@@ -14315,37 +14642,82 @@ async function zoteroLocalGet(pathStr) {
 }
 
 async function fetchZoteroLocalCollections() {
-  const cols = await zoteroLocalGet("/api/users/0/collections?limit=100");
-  return (Array.isArray(cols) ? cols : []).map((c) => ({
-    key: c.key || (c.data && c.data.key) || "",
-    name: (c.data && c.data.name) || c.name || "Untitled Collection",
-  })).filter((c) => c.key);
+  const all = [];
+  let start = 0;
+  while (start < 500) {
+    const cols = await zoteroLocalGet(`/api/users/0/collections?limit=100&start=${start}`);
+    if (!Array.isArray(cols) || !cols.length) break;
+    for (const c of cols) {
+      const key = c.key || (c.data && c.data.key) || "";
+      if (!key) continue;
+      all.push({
+        key,
+        name: (c.data && c.data.name) || c.name || "Untitled Collection",
+      });
+    }
+    if (cols.length < 100) break;
+    start += 100;
+  }
+  return all;
 }
 
 async function fetchZoteroCollectionItemsWithChildren(collectionKey) {
-  const all = [];
+  const byKey = new Map();
+  const addItem = (it) => {
+    if (!it || typeof it !== "object") return;
+    const d = it.data || it;
+    const k = String(it.key || d.key || "").trim();
+    if (k && !byKey.has(k)) byKey.set(k, it);
+  };
+
   let start = 0;
   while (start < 1000) {
     const batch = await zoteroLocalGet(
       `/api/users/0/collections/${encodeURIComponent(collectionKey)}/items?limit=100&start=${start}`
     );
     if (!Array.isArray(batch) || !batch.length) break;
-    all.push(...batch);
+    for (const it of batch) addItem(it);
     if (batch.length < 100) break;
     start += 100;
   }
-  // Fetch PDF attachment annotation children for each top-level parent
-  const extraChildren = [];
-  for (const it of all) {
+
+  // Hop 1: Top-level collection items (journalArticle, book, etc.) do NOT return child PDFs/notes
+  // inside /collections/{key}/items in Zotero API v3 — fetch /items/{parentKey}/children first!
+  const topParents = [...byKey.values()].filter((it) => {
     const d = it.data || it;
-    if (d.itemType === "attachment" && /pdf/i.test(String(d.contentType || ""))) {
+    return d.itemType && !["attachment", "note", "annotation"].includes(d.itemType);
+  });
+  for (const parent of topParents) {
+    const pk = parent.key || (parent.data && parent.data.key);
+    if (!pk) continue;
+    try {
+      const ch = await zoteroLocalGet(`/api/users/0/items/${encodeURIComponent(pk)}/children?limit=100`);
+      if (Array.isArray(ch)) for (const c of ch) addItem(c);
+    } catch (_) {}
+  }
+
+  // Hop 2: Fetch PDF annotation children for every PDF attachment discovered (direct or via Hop 1)
+  const pdfAttachments = [...byKey.values()].filter((it) => {
+    const d = it.data || it;
+    return d.itemType === "attachment" && /pdf/i.test(String(d.contentType || ""));
+  });
+  for (const att of pdfAttachments) {
+    const ak = att.key || (att.data && att.data.key);
+    if (!ak) continue;
+    let aStart = 0;
+    while (aStart < 500) {
       try {
-        const ch = await zoteroLocalGet(`/api/users/0/items/${encodeURIComponent(it.key || d.key)}/children?limit=100`);
-        if (Array.isArray(ch)) extraChildren.push(...ch);
-      } catch (_) {}
+        const ch = await zoteroLocalGet(`/api/users/0/items/${encodeURIComponent(ak)}/children?limit=100&start=${aStart}`);
+        if (!Array.isArray(ch) || !ch.length) break;
+        for (const c of ch) addItem(c);
+        if (ch.length < 100) break;
+        aStart += 100;
+      } catch (_) {
+        break;
+      }
     }
   }
-  return [...all, ...extraChildren];
+  return [...byKey.values()];
 }
 
 // ── Modals: Folder Picker, Multi-Select, Scope Picker, Export, Confirm, Guide ─
@@ -16190,7 +16562,7 @@ class TaxonomyConstellationPlugin extends Plugin {
         new Notice("No _Triage_Reports/ files found in vault.");
         return;
       }
-      new MultiSelectNotesModal(this.app, reports, (picked) => this.harvestFilesIntoView(picked, `Triage Report (${picked[0].basename})`, view)).open();
+      new MultiSelectNotesModal(this.app, reports, (picked) => this.harvestTriageReportsIntoView(picked, view)).open();
       return;
     }
     if (choice.kind === "zotero-collection") {
@@ -16244,18 +16616,95 @@ class TaxonomyConstellationPlugin extends Plugin {
     await this.harvestFilesIntoView(files, folderPath || "Vault Root", view);
   }
 
-  async harvestFilesIntoView(files, scopeLabel, view) {
+  async harvestTriageReportsIntoView(reportFiles, view) {
+    if (!Array.isArray(reportFiles) || !reportFiles.length) return;
+    const allMd = this.app.vault.getMarkdownFiles();
+    const byPath = new Map(allMd.map((f) => [f.path.toLowerCase(), f]));
+    const byBase = new Map();
+    const byNormBase = new Map();
+    const normTitle = (s) => String(s || "").toLowerCase().replace(/^@/, "").replace(/[^a-z0-9]+/g, "");
+    for (const f of allMd) {
+      const bLower = f.basename.toLowerCase();
+      if (!byBase.has(bLower)) byBase.set(bLower, f);
+      const nb = normTitle(f.basename);
+      if (nb && !byNormBase.has(nb)) byNormBase.set(nb, f);
+    }
+
+    const resolvedMap = new Map();
+    const extraProfiles = [];
+    for (const rf of reportFiles) {
+      resolvedMap.set(rf.path, rf);
+      const txt = await this.app.vault.cachedRead(rf);
+      const meta = Core.harvestTriageReportMeta(txt, { path: rf.path });
+
+      // Reload embedded Methodology Pack Research Objectives if present
+      if (meta && meta.pack) {
+        const rawProfs = Array.isArray(meta.pack.objectives)
+          ? meta.pack.objectives
+          : meta.pack.objective
+          ? [meta.pack.objective]
+          : [];
+        for (const p of rawProfs) {
+          if (p && p.id && !extraProfiles.some((x) => x.id === p.id)) extraProfiles.push(p);
+        }
+      }
+
+      // Resolve every Paper row in the Triage Report back to its actual vault note
+      for (const row of (meta && meta.sourceHealth) || []) {
+        const candidates = [row.linkTarget, row.title].filter(Boolean);
+        let found = null;
+        for (const cand of candidates) {
+          const clean = String(cand).replace(/\.md$/i, "").trim();
+          const low = clean.toLowerCase();
+          found =
+            byPath.get(`${low}.md`) ||
+            byPath.get(low) ||
+            byBase.get(low) ||
+            byBase.get(`@${low}`) ||
+            byNormBase.get(normTitle(clean)) ||
+            null;
+          if (found) break;
+        }
+        if (found) resolvedMap.set(found.path, found);
+      }
+
+      // Fallback: if report scope names a folder (e.g. "Batch Highlight Folder: Zing_Test_Sandbox (6 notes)"), include matching folder files
+      if (resolvedMap.size <= reportFiles.length && meta && meta.scope) {
+        const folderM = /Folder:\s*([^(]+?)(?:\s*\(|$)/i.exec(meta.scope);
+        if (folderM) {
+          const fHint = folderM[1].trim().toLowerCase();
+          for (const f of allMd) {
+            if (f.path.toLowerCase().includes(`/${fHint}/`) || f.path.toLowerCase().startsWith(`${fHint}/`)) {
+              resolvedMap.set(f.path, f);
+            }
+          }
+        }
+      }
+    }
+
+    const label = reportFiles.length === 1 ? `Triage Report (${reportFiles[0].basename})` : `${reportFiles.length} Triage Reports`;
+    await this.harvestFilesIntoView([...resolvedMap.values()], label, view, { extraProfiles });
+  }
+
+  async harvestFilesIntoView(files, scopeLabel, view, { extraProfiles = [] } = {}) {
     const notice = new Notice(`Harvesting epistemic atoms from ${files.length} notes...`, 0);
     try {
       const markdownNotes = [];
       const zotKeys = new Set();
+      const addZotKeysFromContent = (content) => {
+        const fmRe = /zotero[_-]key:\s*["']?([A-Za-z0-9]{8})["']?/gi;
+        const uriRe = /(?:zotero:\/\/select\/(?:library|groups\/\d+)\/items\/|zotero\.org(?:\/|%2F)(?:users|groups)(?:\/|%2F)\d+(?:\/|%2F)items(?:\/|%2F))([A-Za-z0-9]{8})/gi;
+        let m;
+        while ((m = fmRe.exec(content)) !== null) zotKeys.add(m[1].toUpperCase());
+        while ((m = uriRe.exec(content)) !== null) zotKeys.add(m[1].toUpperCase());
+      };
+
       for (const f of files) {
         const content = await this.app.vault.cachedRead(f);
         if (!content || (!content.includes("[!tnt-") && !content.includes("<mark") && !content.includes("background-color:") && !content.includes("text-decoration-color:") && !content.includes("tpt_visual_book") && !content.includes("tpt-batch-report-v1") && !content.includes("data-annotation="))) {
           continue;
         }
-        const zm = /zotero[_-]key:\s*["']?([A-Za-z0-9]{8})["']?/i.exec(content);
-        if (zm) zotKeys.add(zm[1].toUpperCase());
+        addZotKeysFromContent(content);
         markdownNotes.push({ path: f.path, content });
       }
 
@@ -16287,7 +16736,12 @@ class TaxonomyConstellationPlugin extends Plugin {
         resolution: this.settings.louvainResolution,
         excludeArchivalSlot8FromClaims: this.settings.excludeArchivalSlot8,
       });
-      view.loadCorpusBundle({ corpus, offlineGraph: graph, activeProfiles: this.resolveActiveProfiles() });
+      const baseProfiles = this.resolveActiveProfiles();
+      const mergedProfiles = [...baseProfiles];
+      for (const p of extraProfiles || []) {
+        if (p && p.id && !mergedProfiles.some((x) => x.id === p.id)) mergedProfiles.push(p);
+      }
+      view.loadCorpusBundle({ corpus, offlineGraph: graph, activeProfiles: mergedProfiles });
     } finally {
       notice.hide();
     }
@@ -16427,9 +16881,12 @@ class TaxonomyConstellationPlugin extends Plugin {
       new Notice("Zotero numeric user/group library ID unavailable for Web API write-back.");
       return;
     }
-    const base = `https://api.zotero.org/${srcA.zotero.libraryType === "groups" ? "groups" : "users"}/${userId}/items`;
-    const uriA = `http://zotero.org/users/${userId}/items/${srcA.zotero.parentKey}`;
-    const uriB = `http://zotero.org/users/${userId}/items/${srcB.zotero.parentKey}`;
+    const libSegA = srcA.zotero.libraryType === "groups" ? "groups" : "users";
+    const libSegB = srcB.zotero.libraryType === "groups" ? "groups" : "users";
+    const libIdB = srcB.zotero.libraryId && srcB.zotero.libraryId !== "0" ? srcB.zotero.libraryId : userId;
+    const base = `https://api.zotero.org/${libSegA}/${userId}/items`;
+    const uriA = `http://zotero.org/${libSegA}/${userId}/items/${srcA.zotero.parentKey}`;
+    const uriB = `http://zotero.org/${libSegB}/${libIdB}/items/${srcB.zotero.parentKey}`;
     const headers = { "Zotero-API-Key": apiKey, "Zotero-API-Version": "3", "Content-Type": "application/json" };
     try {
       for (const [key, targetUri] of [[srcA.zotero.parentKey, uriB], [srcB.zotero.parentKey, uriA]]) {

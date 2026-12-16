@@ -772,3 +772,131 @@ test("Serendipity Dice, Reviewer #2 deterministic/LLM verifiers, and zero-overla
     }
   }
 });
+
+// ── 8. v1.0.1 Real-World ZotFlow, Triage Report & Performance Regressions ───
+
+test("v1.0.1: Tag-depth-balanced ZotFlow data-annotation spans preserve full quote, PDF URI, clean headings & avoid Soft-Gray fragmentation", () => {
+  const ann1 = encodeURIComponent(
+    JSON.stringify({
+      attachmentURI: "http://zotero.org/users/99999/items/ATT11111",
+      annotationKey: "ANN22222",
+      color: "#ffd400",
+      pageLabel: "89",
+      position: { pageIndex: 12, rects: [[60, 400, 260, 412]] },
+      citationItem: { uris: ["http://zotero.org/users/99999/items/PAR33333"], locator: "89" },
+    })
+  );
+  const headingAnn = encodeURIComponent(
+    JSON.stringify({
+      attachmentURI: "http://zotero.org/users/99999/items/ATT11111",
+      pageLabel: "88",
+      position: { pageIndex: 11, rects: [[60, 500, 260, 512]] },
+      citationItem: { uris: ["http://zotero.org/users/99999/items/PAR33333"], locator: "88" },
+    })
+  );
+  const md = [
+    "---",
+    'citekey: "alpha2024thematic"',
+    'title: "Nested Span Stress Test"',
+    "year: 2024",
+    "---",
+    `## <span class="highlight" data-annotation="${headingAnn}"><span style="color: rgb(126, 131, 134)">“Phase 2: generating initial codes”</span></span>`,
+    "",
+    `<span class="highlight" data-annotation="${ann1}"><a class="zotflow-span-link" href="obsidian://zotflow?type=open-attachment&amp;libraryID=99999&amp;key=ATT11111"><span style="color: rgb(126, 131, 134)">“Work systematically through the entire dataset and </span><span style="color: #05a2ef">identify repeated thematic patterns</span><span style="color: rgb(126, 131, 134)"> across cases.”</span></a></span>`,
+  ].join("\n");
+
+  const res = Core.harvestObsidianMarkdownNote(md, { path: "_Literature_Notes/@alpha2024thematic.md" });
+  // Must collapse to 2 balanced atoms (heading + highlight), NOT shatter into Soft Gray fragments!
+  assert.equal(res.atoms.length, 2);
+  const bodyAtom = res.atoms.find((a) => a.locator.zoteroAnnotationKey === "ANN22222");
+  assert.ok(bodyAtom, "Outer data-annotation highlight must survive nested <span> tags intact");
+  assert.ok(bodyAtom.verbatimQuote.includes("Work systematically through the entire dataset"));
+  assert.ok(bodyAtom.verbatimQuote.includes("identify repeated thematic patterns"));
+  assert.equal(bodyAtom.pageLabel, "89");
+  assert.equal(bodyAtom.backlinks.zoteroPdfUri, "zotero://open-pdf/library/items/ATT11111?page=13&annotation=ANN22222");
+  assert.equal(bodyAtom.anchorSubphrase, "identify repeated thematic patterns");
+  assert.equal(bodyAtom.emphasis, "anchor");
+  assert.equal(bodyAtom.secondarySlotNum, "5");
+  assert.equal(res.source.zotero.parentKey, "PAR33333");
+  // Heading and obsidianWiki must NEVER leak raw HTML or data-annotation JSON!
+  assert.equal(bodyAtom.locator.heading, "Phase 2: generating initial codes");
+  assert.ok(!bodyAtom.backlinks.obsidianWiki.includes("<span"), "obsidianWiki must strip HTML from headings");
+  assert.ok(!bodyAtom.backlinks.obsidianWiki.includes("data-annotation"), "obsidianWiki must not leak annotation JSON");
+});
+
+test("v1.0.1: harvestTriageReportMeta parses 7-column 1.8+/1.9+ reports and tagged tpt-methodology-pack-v1 JSON fences", () => {
+  const reportMd = [
+    "---",
+    'tpt_schema: "tpt-batch-report-v1"',
+    'scope: "Batch Highlight Folder: Test_Folder (3 notes)"',
+    "---",
+    "# Full Triage Run Report — Test_Folder",
+    "",
+    "## 2. Per-PDF Self-Audit & Coverage Summary",
+    "",
+    "| Paper | Pages | Verified / Drop (Prec%) | Body Cov | Slots | Lenses | Self-Audit Health |",
+    "| :--- | :---: | :---: | :---: | :---: | :---: | :--- |",
+    "| 01_Empirical_Notes | 1 | 9 / 0 (100%) | 1/1 (100%) | 4/9 | — | ✅ Healthy · 9 spans |",
+    "| [[_Literature_Notes/@beta2025|Beta (2025)]] | 12 | 5 / 2 (71.4%) | 10/12 (83.3%) | 3/9 | 2 | ⚠️ 1 check · 5 spans |",
+    "| 03_Skipped_Note | — | 0 / 0 (—) | — | — | — | ⏭ Skipped (already triaged) |",
+    "",
+    "```json tpt-methodology-pack-v1",
+    JSON.stringify({
+      schema: "tpt-methodology-pack-v1",
+      objectives: [{ id: "prof_pack_1", name: "Pack Objective", color: "#FFD400", lenses: ["Governance"] }],
+    }),
+    "```",
+  ].join("\n");
+
+  const meta = Core.harvestTriageReportMeta(reportMd, { path: "_Triage_Reports/Report.md" });
+  assert.equal(meta.isReport, true);
+  assert.equal(meta.sourceHealth.length, 3);
+  assert.equal(meta.sourceHealth[0].title, "01_Empirical_Notes");
+  assert.equal(meta.sourceHealth[0].auditHealth, "healthy");
+  assert.equal(meta.sourceHealth[0].bodyCoveragePct, 100);
+  assert.equal(meta.sourceHealth[1].linkTarget, "_Literature_Notes/@beta2025");
+  assert.equal(meta.sourceHealth[1].auditHealth, "warn");
+  assert.equal(meta.sourceHealth[1].bodyCoveragePct, 83.3);
+  assert.equal(meta.sourceHealth[2].auditHealth, "skipped");
+  assert.ok(meta.pack && meta.pack.objectives && meta.pack.objectives[0].id === "prof_pack_1");
+});
+
+test("v1.0.1: Offline engine stays fast (< 600 ms) on dense multi-cluster corpora and Advisor Brief declares color-scheme:dark", () => {
+  const themes = [
+    ["calibration", "provenance", "auditability", "deference", "rationale"],
+    ["radiology", "triage", "forcing", "anchoring", "diagnostic"],
+    ["governance", "accountability", "oversight", "liability", "compliance"],
+    ["ethnography", "workplace", "deliberation", "friction", "negotiation"],
+  ];
+  const notes = [];
+  for (let s = 0; s < 16; s++) {
+    const t = themes[s % themes.length];
+    const pivot = themes[(s + 1) % themes.length][0];
+    const lines = [
+      "---",
+      `citekey: "bench${2015 + (s % 10)}p${s}"`,
+      `title: "Benchmark Study ${s} on ${t[0]} and ${t[1]}"`,
+      `year: ${2015 + (s % 10)}`,
+      "---",
+      "> [!tnt-4] Findings",
+    ];
+    for (let a = 0; a < 45; a++) {
+      const w1 = t[a % t.length];
+      const w2 = t[(a + 2) % t.length];
+      lines.push(`> - "Empirical passage ${a} in paper ${s} evaluates ${w1} ${w2} alongside ${pivot} controls across cohort ${a}." — [p. ${a + 1}](zotero://open-pdf/library/items/ATT000${s}?page=${a + 1})`);
+    }
+    lines.push("> [!tnt-7] Gaps");
+    lines.push(`> - "Future work must evaluate longitudinal ${t[1]} ${pivot} interactions in real settings." — [p. 46](zotero://open-pdf/library/items/ATT000${s}?page=46)`);
+    notes.push({ path: `Bench/bench${s}.md`, content: lines.join("\n") });
+  }
+  const corpus = Core.harvestCorpus({ markdownNotes: notes });
+  assert.ok(corpus.atoms.length >= 700);
+  const t0 = Date.now();
+  const graph = Core.analyzeCorpusOffline(corpus);
+  const elapsed = Date.now() - t0;
+  assert.ok(elapsed < 600, `analyzeCorpusOffline took ${elapsed}ms on ${corpus.atoms.length} dense atoms (expected < 600ms)`);
+  assert.ok(graph.communities.length >= 2);
+
+  const html = Core.renderStandaloneAdvisorBriefHTML({ corpus: Core.buildStarterDemoCorpus().corpus });
+  assert.ok(html.includes("color-scheme:dark;"), "Advisor Brief must declare color-scheme:dark on :root");
+});

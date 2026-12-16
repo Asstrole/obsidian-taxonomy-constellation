@@ -195,10 +195,15 @@ function buildMockObsidian() {
     Plugin, ItemView, Modal, Notice, PluginSettingTab, Setting, FuzzySuggestModal,
     TFile, TFolder, MarkdownView,
     normalizePath: (p) => String(p || "").replace(/\/+/g, "/").replace(/^\/|\/$/g, ""),
-    requestUrl: async ({ url }) => { log.requests.push(url); return { status: 200, text: "[]", json: [] }; },
+    requestUrl: async (req) => {
+      if (typeof state.onRequestUrl === "function") return state.onRequestUrl(req);
+      log.requests.push(req.url);
+      return { status: 200, text: "[]", json: [] };
+    },
   };
+  const state = { onRequestUrl: null };
 
-  return { log, app, obsidian, triageMock, files };
+  return { log, app, obsidian, triageMock, files, state };
 }
 
 for (const rel of ["../src/main.js", "../main.js"]) {
@@ -267,6 +272,43 @@ for (const rel of ["../src/main.js", "../main.js"]) {
     await plugin.harvestFolderIntoView("Papers", view);
     assert.equal(view.state.corpus.sources.length, 2);
     assert.equal(view.state.corpus.atoms.length, 4);
+
+    // 7b. v1.0.1: Harvest From Batch Triage Report resolves linked notes + embedded pack objectives!
+    const reportPath = "_Triage_Reports/Triage Report — Test Run.md";
+    const reportContent = [
+      "---",
+      'tpt_schema: "tpt-batch-report-v1"',
+      'scope: "Batch Folder: Papers (2 notes)"',
+      "---",
+      "# Full Triage Run Report — Papers",
+      "| Paper | Pages | Verified / Drop (Prec%) | Body Cov | Slots | Lenses | Self-Audit Health |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: | :--- |",
+      "| [[Papers/@alpha2023\\|Alpha (2023)]] | 10 | 2 / 0 (100%) | 9/10 (90%) | 2/9 | 1 | ✅ Healthy |",
+      "| @beta2025 | 8 | 2 / 0 (100%) | 8/8 (100%) | 2/9 | 1 | ⚠️ 1 check |",
+      "",
+      "```json tpt-methodology-pack-v1",
+      JSON.stringify({ schema: "tpt-methodology-pack-v1", objectives: [{ id: "prof_from_report", name: "Report Pack Objective", color: "#E56EEE", lenses: ["Provenance"] }] }),
+      "```",
+    ].join("\n");
+    const repFile = await env.app.vault.create(reportPath, reportContent);
+    await plugin.harvestTriageReportsIntoView([repFile], view);
+    assert.equal(view.state.corpus.sources.length, 2, "Triage report loader must resolve linked vault sources");
+    assert.equal(view.state.corpus.atoms.length, 4, "Triage report loader must harvest atoms from linked sources");
+    assert.ok(view.state.activeProfiles.some((p) => p.id === "prof_from_report"), "Triage report loader must reload embedded Methodology Pack objectives");
+
+    // 7c. v1.0.1: Group Library dc:relation uses /groups/<id>/items/... URIs
+    env.state.onRequestUrl = async ({ url, method, body }) => {
+      env.log.requests.push(`${method || "GET"} ${url}${body ? ` :: ${body}` : ""}`);
+      return { status: 200, text: '{"version":3,"data":{"relations":{}}}', json: { version: 3, data: { relations: {} } } };
+    };
+    plugin.settings.zoteroApiKey = "test-zotero-key";
+    await plugin.linkZoteroDcRelation(
+      { displayAuthorYear: "A (2024)", zotero: { libraryType: "groups", libraryId: "55555", parentKey: "GRPITEM1" } },
+      { displayAuthorYear: "B (2025)", zotero: { libraryType: "groups", libraryId: "55555", parentKey: "GRPITEM2" } }
+    );
+    const patchReq = env.log.requests.find((r) => r.startsWith("PATCH https://api.zotero.org/groups/55555/items/GRPITEM1"));
+    assert.ok(patchReq && patchReq.includes("http://zotero.org/groups/55555/items/GRPITEM2"), "Group dc:relation must use groups/<id> URI");
+    env.state.onRequestUrl = null;
 
     // 8. Run ALL M3 Exporters + verify Manual-Edit Hash Guard
     const excPath1 = await plugin.exportPanoramicMural(view.state, "excalidraw");

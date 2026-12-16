@@ -2,6 +2,16 @@
 
 All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidian-taxonomy-constellation`) are documented here.
 
+## 1.0.1 — 2026-12-16
+
+### Real-World Vault Hardening & Performance Patch
+- **~150× Faster Offline Graph Engine (`constellation-core.js`):** Pre-indexed `(sourceId, conceptId) → atoms`, hoisted & memoized per-pivot grounding atom lookups inside `detectSwansonBridges`, and replaced repeated per-cluster-pair atom regex re-tokenization in `guardJingleJangleSemantics` with a single-pass inverted lemma index + per-cluster context vector cache. Dense 12-paper real-world corpora drop from `~14.6 s` to `< 100 ms` with identical deterministic output.
+- **Tag-Depth-Balanced ZotFlow `data-annotation` Harvesting:** Properly balances nested Note-Taker colored `<span>` tags inside ZotFlow/Zotero `<span class="highlight|underline" data-annotation="...">` blocks—preventing quote truncation, preserving `pageLabel` & `zoteroPdfUri`, promoting explicit colored inner emphasis as `anchorSubphrase`, and stopping inner Soft Gray dark-mode prose (`rgb(126, 131, 134)`) from shattering quotes into orphan `Slot 8` fragments.
+- **Clean Wikilinks on HTML-Styled Headings:** Strips HTML and `data-annotation` markup when capturing nearest Markdown headings (`locator.heading`), guaranteeing crisp `[[Note#Heading|@citekey]]` wikilinks across all exports.
+- **Working "From Batch Triage Report" Scope Loader:** Updated `harvestTriageReportMeta` to parse 4–8 column `1.8+`/`1.9+` Self-Audit tables and tagged `` ```json tpt-methodology-pack-v1 `` fences, and added `harvestTriageReportsIntoView` so selecting a saved Triage Report automatically resolves its linked vault literature notes and reloads its embedded Research Objectives.
+- **2-Hop Zotero 7 Local API Collection Fetch + Group `dc:relation` Fix:** `fetchZoteroCollectionItemsWithChildren` now paginates collections and performs full `parent → children (PDFs + notes) → PDF children (annotations)` traversal on `http://localhost:23119`, broadened ZotFlow IDB key extraction (`zotero://` + `zotero.org` URIs), and fixed Group Library `dc:relation` URIs to emit `http://zotero.org/groups/<id>/items/<key>`.
+- **Visual & Eye-Comfort Polish:** Added explicit `color-scheme: dark` to `:root` in the Standalone Interactive HTML Advisor Brief and increased label clearance above `"Cluster 3"` in `docs/constellation-preview.svg`.
+
 ## 1.0.0 — 2026-12-16
 
 ### Initial Release (Layer 3 of the Asstrole Researcher Suite)

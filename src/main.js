@@ -49,6 +49,13 @@ const DEFAULT_SETTINGS = {
   objectivesFolder: "_Research_Objectives",
   muralTheme: "auto",
   researchProfiles: [],
+  customSlots: [],
+  // v1.1.0 Atelier Collector Mural Themes, Swanson Milestone Shimmer & Studio Focus Chime
+  atelierUnlocked: false,
+  showAtelierThemes: true,
+  swansonMilestoneShown: false,
+  enableMilestoneShimmer: true,
+  focusChimeEnabled: false,
   // Fallback only if app.secretStorage unavailable
   geminiApiKey: "",
   anthropicApiKey: "",
@@ -100,6 +107,61 @@ function createSvgNode(doc, tag, attrs = {}) {
     if (v != null && typeof el.setAttribute === "function") el.setAttribute(k, String(v));
   }
   return el;
+}
+
+function synthesizeConstellationFocusChime() {
+  try {
+    const g = typeof window !== "undefined" ? window : globalThis;
+    const Ctx = g && (g.AudioContext || g.webkitAudioContext);
+    if (typeof Ctx !== "function") return false;
+    const ctx = new Ctx();
+    if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+      ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const playRhodesDyad = (freqs, startOffset, durationSec, peakGain) => {
+      const t0 = now + startOffset;
+      const master = ctx.createGain();
+      master.gain.setValueAtTime(0.0001, t0);
+      master.gain.linearRampToValueAtTime(peakGain, t0 + 0.018);
+      master.gain.exponentialRampToValueAtTime(0.0008, t0 + durationSec);
+      master.connect(ctx.destination);
+      for (const f of freqs) {
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(f, t0);
+        const bodyGain = ctx.createGain();
+        bodyGain.gain.setValueAtTime(0.5, t0);
+        osc.connect(bodyGain);
+        bodyGain.connect(master);
+        osc.start(t0);
+        osc.stop(t0 + durationSec + 0.04);
+
+        const tine = ctx.createOscillator();
+        tine.type = "triangle";
+        tine.frequency.setValueAtTime(f * 3, t0);
+        const tineGain = ctx.createGain();
+        tineGain.gain.setValueAtTime(0.045, t0);
+        tineGain.gain.exponentialRampToValueAtTime(0.0004, t0 + 0.095);
+        tine.connect(tineGain);
+        tineGain.connect(master);
+        tine.start(t0);
+        tine.stop(t0 + 0.12);
+      }
+    };
+    playRhodesDyad([523.25, 783.99], 0.0, 1.05, 0.11);
+    playRhodesDyad([659.25, 880.0], 0.21, 1.35, 0.12);
+    if (typeof setTimeout === "function") {
+      setTimeout(() => {
+        try {
+          if (typeof ctx.close === "function") ctx.close();
+        } catch (_) {}
+      }, 1800);
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 async function httpObsidian({ url, method = "GET", headers = {}, body = undefined }) {
@@ -418,8 +480,70 @@ class ScopePickerModal extends Modal {
     addInGrid("📋", "From Batch Triage Report (_Triage_Reports/)", "Load sources and reloadable Methodology Pack from a saved Triage Report.", () => this.onSelectScope({ kind: "triage-report" }));
     addInGrid("📚", "Zotero Collection (Local API localhost:23119)", "Harvest PDF highlights and child notes directly from a running Zotero 7 collection.", () => this.onSelectScope({ kind: "zotero-collection" }));
     addInGrid("🌍", "Whole Vault Coded Corpus", "Scan all Markdown notes carrying [!tnt-1..9] callouts or Zing/manual highlights.", () => this.onSelectScope({ kind: "whole-vault" }));
+    addInGrid("📚", "Browse 5 Curated Discipline Methodology Presets...", "Import a zero-PII 9-slot codebook + 2 pre-primed Research Objectives (Psychology, Phenomenology, Legal, CS/HCI, Biomedical).", () => this.plugin.openDisciplinePresetsModal());
     addInGrid("🧪", "Launch 60-Second Interactive Demo (In-Memory)", "Load the bundled 8-paper CC-BY Human-AI Trust Starter Pack — zero files written to vault.", () => this.onSelectScope({ kind: "demo" }));
     void addOption;
+  }
+}
+
+class ConstellationDisciplinePresetModal extends Modal {
+  constructor(app, plugin, { onComplete = null } = {}) {
+    super(app);
+    this.plugin = plugin;
+    this.onComplete = typeof onComplete === "function" ? onComplete : null;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.modalEl?.addClass("tct-modal");
+    contentEl.createEl("h3", { text: "📚 Curated Discipline Methodology Presets" });
+    contentEl.createEl("p", {
+      cls: "setting-item-description",
+      text: "Zero-PII starter packs with 9 tailored semantic color slots and 2 pre-primed Research Objectives. Imports directly into Constellation and syncs automatically to companion Researcher Suite plugins.",
+    });
+
+    const gallery = contentEl.createDiv({ cls: "tct-preset-gallery" });
+    const packs = typeof Core.getBuiltinDisciplinePacks === "function" ? Core.getBuiltinDisciplinePacks() : [];
+
+    for (const pack of packs) {
+      const card = gallery.createDiv({ cls: "tct-card" });
+      const head = card.createDiv({ cls: "tct-quote-meta" });
+      head.createEl("strong", { text: `${pack.icon || "📚"} ${pack.title}` });
+      head.createSpan({ cls: "tct-pill", text: `${(pack.slots || []).length} slots · ${(pack.objectives || []).length} objectives` });
+      if (pack.summary) {
+        card.createDiv({ cls: "setting-item-description", text: pack.summary });
+      }
+
+      const slotsRow = card.createDiv({ cls: "tct-preset-slots" });
+      for (const s of pack.slots || []) {
+        const chip = slotsRow.createSpan({ cls: "tct-pill" });
+        appendSwatchDot(chip, s.hex);
+        chip.createSpan({ text: `${s.num}. ${s.name}` });
+        setObsTip(chip, `${s.hex} — ${s.label || s.name}`);
+      }
+
+      const objsRow = card.createDiv({ cls: "tct-preset-objs" });
+      for (const obj of pack.objectives || []) {
+        const oChip = objsRow.createSpan({ cls: "tct-pill is-good" });
+        appendSwatchDot(oChip, obj.color || "#FFD400");
+        const lCount = Array.isArray(obj.lensEntries) ? obj.lensEntries.length : 0;
+        oChip.createSpan({ text: `🎯 ${obj.name}${lCount ? ` (${lCount} lenses)` : ""}` });
+        setObsTip(oChip, obj.objective || obj.name);
+      }
+
+      const acts = card.createDiv({ cls: "tct-card-actions" });
+      const runImport = async (scope) => {
+        await this.plugin.applyDisciplinePack(pack.id, scope);
+        if (this.onComplete) this.onComplete();
+        this.close();
+      };
+      acts.createEl("button", { cls: "tct-btn tct-btn-sm is-primary", text: "Import Full Pack" }).addEventListener("click", () => runImport("both"));
+      acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "Objectives Only" }).addEventListener("click", () => runImport("objectives"));
+      acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "Taxonomy Only" }).addEventListener("click", () => runImport("palette"));
+    }
+
+    const footer = contentEl.createDiv({ cls: "tct-header-group" });
+    footer.createEl("button", { cls: "tct-btn", text: "Close" }).addEventListener("click", () => this.close());
   }
 }
 
@@ -439,6 +563,22 @@ class ExportConstellationModal extends Modal {
       text: `Output folder: ${this.plugin.settings.outputFolder} · Zero external network calls · True-color circular dots everywhere.`,
     });
 
+    let chosenTheme = this.plugin.settings.muralTheme || "auto";
+    const themeRow = contentEl.createDiv({ cls: "tct-export-theme-row" });
+    themeRow.createEl("strong", { text: "Panoramic Mural Theme:" });
+    const themeSel = themeRow.createEl("select", { cls: "dropdown" });
+    for (const [val, lbl] of this.plugin.getMuralThemeOptions({ currentTheme: chosenTheme })) {
+      const opt = themeSel.createEl("option", { text: lbl });
+      opt.value = val;
+      if (val === chosenTheme) opt.selected = true;
+    }
+    themeSel.value = chosenTheme;
+    themeSel.addEventListener("change", async () => {
+      chosenTheme = themeSel.value || "auto";
+      this.plugin.settings.muralTheme = chosenTheme;
+      await this.plugin.saveSettings();
+    });
+
     const list = contentEl.createDiv({ cls: "tct-picker-list" });
     const addExp = (title, desc, fn) => {
       const row = list.createDiv({ cls: "tct-clickable-row" });
@@ -453,17 +593,17 @@ class ExportConstellationModal extends Modal {
     addExp(
       "🎨 Panoramic Corpus Synthesis Mural (.excalidraw.md)",
       "5-Zone editable Excalidraw canvas with cluster neighborhoods, curved tension/bridge arrows, Gap River, and manual-edit hash guard.",
-      () => this.plugin.exportPanoramicMural(this.state, "excalidraw")
+      () => this.plugin.exportPanoramicMural(this.state, "excalidraw", chosenTheme)
     );
     addExp(
       "📐 Panoramic Mural — Pure Vector (.svg)",
       "Crisp standalone vector SVG with true-color circular dots and clickable zotero:// & obsidian:// quote links.",
-      () => this.plugin.exportPanoramicMural(this.state, "svg")
+      () => this.plugin.exportPanoramicMural(this.state, "svg", chosenTheme)
     );
     addExp(
       "📄 Panoramic Mural — Shareable Vector (.pdf)",
       "Pure-JS PDF 1.4 poster with embedded clickable /URI link hotspots — zero browser print artifacts.",
-      () => this.plugin.exportPanoramicMural(this.state, "pdf")
+      () => this.plugin.exportPanoramicMural(this.state, "pdf", chosenTheme)
     );
     addExp(
       "📝 Convergence & Contradiction Synthesis Report (.md)",
@@ -620,10 +760,22 @@ class HowToReadConstellationModal extends Modal {
         ul.createEl("li", { text: "Hold Shift UV Blacklight revealing Lacroux (2022) -> Chen & Patel (2025) Gap Closure and Swanson A-B-C bridges." });
         ul.createEl("li", { text: "Singh & Wu (2021) vs. Kozak & Fel (2024) empirical contradiction with side-by-side Slot 6 Methods inspection." });
         ul.createEl("li", { text: "Serendipity Dice forced collisions and deterministic Reviewer #2 stress testing." });
-        const launch = body.createEl("button", { cls: "tct-btn is-primary", text: "🧪 Launch 60-Second Interactive Demo Now" });
+        ul.createEl("li", { text: "Scholar Easter Egg (Epoché!): Press Alt+Shift+E (or rapid-click ✨ 5×) to unlock 4 collector Atelier Panoramic Mural themes (1890s Cyanotype, Illuminated Parchment, Swiss Bauhaus, Obsidian Synthwave)." });
+        const actBtns = body.createDiv({ cls: "tct-header-group" });
+        const launch = actBtns.createEl("button", { cls: "tct-btn is-primary", text: "🌌 Launch 60-Second Constellation Demo" });
         launch.addEventListener("click", () => {
           this.close();
           if (typeof this.onLaunchDemo === "function") this.onLaunchDemo();
+        });
+        const playBtn = actBtns.createEl("button", { cls: "tct-btn", text: "🧪 Open 60-Second Live Playground Note (.md)" });
+        playBtn.addEventListener("click", async () => {
+          this.close();
+          await this.plugin.launchLivePlayground();
+        });
+        const presBtn = actBtns.createEl("button", { cls: "tct-btn", text: "📚 Browse 5 Discipline Presets" });
+        presBtn.addEventListener("click", () => {
+          this.close();
+          this.plugin.openDisciplinePresetsModal();
         });
       }
     };
@@ -682,7 +834,7 @@ class ConstellationView extends ItemView {
     this.bindKeyboardUV();
     if (!this.state.corpus) {
       // Load 60-second in-memory demo automatically on virgin open so first-time users see an active constellation immediately
-      this.loadCorpusBundle(Core.buildStarterDemoCorpus(), { notice: false });
+      this.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: false });
     } else {
       this.renderAll();
     }
@@ -767,6 +919,21 @@ class ConstellationView extends ItemView {
     });
 
     const rightGrp = header.createDiv({ cls: "tct-header-group" });
+    const sparkleBtn = rightGrp.createEl("button", { cls: "tct-btn tct-btn-sm", text: "✨" });
+    setObsTip(sparkleBtn, "Constellation Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)");
+    sparkleBtn.addEventListener("click", () => {
+      this.plugin.recordSparkleClick(header);
+    });
+
+    const presetsBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "📚 Presets" });
+    setObsTip(presetsBtn, "Browse 5 Curated Discipline Methodology Presets (Psychology, Phenomenology, Legal/Policy, CS/HCI, Biomedical)");
+    presetsBtn.addEventListener("click", () => {
+      this.plugin.openDisciplinePresetsModal(() => {
+        this.state.activeProfiles = this.plugin.resolveActiveProfiles();
+        this.renderAll();
+      });
+    });
+
     this.healthBadge = rightGrp.createSpan({ cls: "tct-health-badge", text: "✅ Healthy" });
     setObsTip(this.healthBadge, "Corpus provenance health (triple-click for Reviewer #2 shortcut)");
     this.healthBadge.addEventListener("click", () => {
@@ -802,9 +969,12 @@ class ConstellationView extends ItemView {
     setObsTip(helpBtn, "How to Read Your Constellation & 60-Second Interactive Demo");
     helpBtn.addEventListener("click", () => {
       new HowToReadConstellationModal(this.app, this.plugin, () => {
-        this.loadCorpusBundle(Core.buildStarterDemoCorpus(), { notice: true });
+        this.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
       }).open();
     });
+
+    // 1b. Milestone Constellation Shimmer Banner (Swanson A-B-C First Discovery)
+    this.milestoneBannerEl = root.createDiv({ cls: "tct-milestone-banner is-hidden" });
 
     // 2. Sub-Toolbar: 9 True-Color Slot Filter Chips + Year Scrubber + Search
     const sub = root.createDiv({ cls: "tct-subbar" });
@@ -864,7 +1034,35 @@ class ConstellationView extends ItemView {
     }
   }
 
-  loadCorpusBundle({ corpus, offlineGraph, activeProfiles = [] }, { notice = true } = {}) {
+  triggerMilestoneBannerShimmer(aphorismText) {
+    if (!this.milestoneBannerEl || !aphorismText) return;
+    this.milestoneBannerEl.empty();
+    this.milestoneBannerEl.classList.remove("is-hidden");
+    const doc = getDoc(this.milestoneBannerEl);
+    const svg = createSvgNode(doc, "svg", { viewBox: "0 0 360 40", preserveAspectRatio: "none", class: "tct-milestone-svg" });
+    if (svg) {
+      svg.appendChild(createSvgNode(doc, "path", { d: "M 12 30 L 76 10 L 152 26 L 234 9 L 310 24 L 348 12", class: "tct-milestone-path" }));
+      for (const [cx, cy] of [[12, 30], [76, 10], [152, 26], [234, 9], [310, 24], [348, 12]]) {
+        svg.appendChild(createSvgNode(doc, "circle", { cx, cy, r: 2.3, class: "tct-milestone-star" }));
+      }
+      this.milestoneBannerEl.appendChild(svg);
+      if (typeof setTimeout === "function") {
+        setTimeout(() => {
+          try { if (typeof svg.remove === "function") svg.remove(); } catch (_) {}
+        }, 2250);
+      }
+    }
+    this.milestoneBannerEl.classList.remove("is-milestone-shimmer");
+    this.milestoneBannerEl.classList.add("is-milestone-shimmer");
+    this.milestoneBannerEl.createSpan({ cls: "tct-milestone-text", text: `✦ ${aphorismText}` });
+    const disBtn = this.milestoneBannerEl.createEl("button", { cls: "tct-btn tct-btn-sm", text: "×" });
+    setObsTip(disBtn, "Dismiss milestone note");
+    disBtn.addEventListener("click", () => {
+      this.milestoneBannerEl.classList.add("is-hidden");
+    });
+  }
+
+  loadCorpusBundle({ corpus, offlineGraph, activeProfiles = [], isDemo = false }, { notice = true } = {}) {
     this.state.corpus = corpus;
     this.state.offlineGraph = offlineGraph || Core.analyzeCorpusOffline(corpus, {
       resolution: this.plugin.settings.louvainResolution,
@@ -891,6 +1089,11 @@ class ConstellationView extends ItemView {
 
     this.state.layout = Core.computeConstellationLayout(corpus, this.state.offlineGraph, { width: 920, height: 580 });
     this.renderAll();
+    if (!isDemo && (this.state.offlineGraph?.swansonBridges || []).length > 0) {
+      this.plugin.checkAndRecordSwansonMilestone().then((aphorism) => {
+        if (aphorism) this.triggerMilestoneBannerShimmer(aphorism);
+      }).catch(() => {});
+    }
     if (notice) {
       new Notice(`Constellation ready: ${corpus.sources.length} sources · ${corpus.atoms.length} verified atoms (${this.state.offlineGraph.communities.length} clusters)`);
     }
@@ -1472,6 +1675,7 @@ class ConstellationView extends ItemView {
             new Notice(`Track A complete: ${this.state.trackA.evidenceMatrix.length} matrix cells, ${this.state.trackA.contradictions.length} clashes verified.`);
           }
           this.renderAll();
+          this.plugin.playStudioFocusChime();
         } catch (err) {
           new Notice(`AI synthesis failed: ${err && err.message ? err.message : String(err)}`);
         } finally {
@@ -1801,6 +2005,7 @@ class ConstellationView extends ItemView {
           const raw = await Core.callLLM(cfg, promptObj, httpObsidian);
           this.state.reviewer2Ai = Core.verifyReviewer2Response(raw, this.state.corpus);
           this.renderDrawer();
+          this.plugin.playStudioFocusChime();
           new Notice(`Reviewer #2 generated ${this.state.reviewer2Ai.questions.length} grounded defense questions.`);
         } catch (err) {
           new Notice(`Reviewer #2 AI failed: ${err && err.message ? err.message : String(err)}`);
@@ -1826,19 +2031,64 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
     containerEl.createEl("h2", { text: "Taxonomy Constellation (Layer 3) Settings" });
 
     // Researcher Suite Health Strip (Zero-Fragmentation Companion Discovery)
+    const status = this.plugin.getSuiteHealthStatus();
     const strip = containerEl.createDiv({ cls: "tct-suite-strip" });
-    const plugins = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
-    const suite = [
-      ["Bridge", Boolean(plugins["obsidian-zotlit-zotflow-bridge"] || plugins["zotlit-zotflow-bridge"])],
-      ["Note-Taker", Boolean(plugins["taxonomy-notetaker"])],
-      ["PDF Triage", Boolean(plugins["taxonomy-pdf-triage"])],
-      ["Constellation", true],
-    ];
-    for (const [name, active] of suite) {
-      const pill = strip.createSpan({ cls: `tct-pill${active ? " is-good" : ""}` });
-      appendSwatchDot(pill, active ? "#5FB236" : "#7E8386");
-      pill.createSpan({ text: `${name}: ${active ? "Active" : "Optional"}` });
+    const top = strip.createDiv({ cls: "tct-suite-top" });
+    const pills = top.createDiv({ cls: "tct-suite-pills" });
+    for (const comp of status.companions) {
+      const pill = pills.createSpan({ cls: `tct-pill${comp.active ? " is-good" : ""}` });
+      appendSwatchDot(pill, comp.active ? "#5FB236" : "#7E8386");
+      pill.createSpan({ text: `${comp.label}${comp.version ? ` v${comp.version}` : ""}` });
+      setObsTip(pill, comp.tooltip);
     }
+    top.createSpan({
+      cls: "tct-suite-provider",
+      text: `AI Provider: ${status.providerSummary}`,
+    });
+
+    const acts = strip.createDiv({ cls: "tct-suite-actions" });
+    const sparkleBtn = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "✨" });
+    setObsTip(
+      sparkleBtn,
+      this.plugin.isAtelierUnlocked()
+        ? "Atelier Collector Mural Themes unlocked! (Click 5× or press Alt+Shift+E to shimmer)"
+        : "Researcher Suite Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)"
+    );
+    sparkleBtn.addEventListener("click", () => {
+      this.plugin.recordSparkleClick(strip, () => this.display());
+    });
+
+    const syncBtn = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "🔄 Sync Palette Across Suite" });
+    setObsTip(syncBtn, "Synchronize your 9-slot semantic color palette across Note-Taker, PDF Triage, and Constellation");
+    syncBtn.addEventListener("click", async () => {
+      const n = await this.plugin.syncPaletteAcrossSuite();
+      new Notice(
+        n > 0
+          ? `Synced 9-slot semantic palette across ${n} companion plugin${n === 1 ? "" : "s"}.`
+          : "Palette ready (install Taxonomy Note-Taker or PDF Triage for cross-suite sync)."
+      );
+      this.display();
+    });
+
+    const presetBtn = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📚 Discipline Presets" });
+    setObsTip(presetBtn, "Browse 5 zero-PII starter Methodology Packs (Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, Biomedical)");
+    presetBtn.addEventListener("click", () => {
+      this.plugin.openDisciplinePresetsModal(() => this.display());
+    });
+
+    const playBtn = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "🧪 Try 60-Second Live Playground" });
+    setObsTip(playBtn, "Create & open a temporary CC-BY 4.0 sandbox note pre-loaded with 3 short academic paragraphs — zero downloads required");
+    playBtn.addEventListener("click", async () => {
+      await this.plugin.launchLivePlayground();
+    });
+
+    const howBtn = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "? How to Read" });
+    howBtn.addEventListener("click", async () => {
+      const view = await this.plugin.activateView();
+      new HowToReadConstellationModal(this.app, this.plugin, () => {
+        if (view) view.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
+      }).open();
+    });
 
     new Setting(containerEl)
       .setName("Inherit LLM provider, models & API keys from Taxonomy PDF Triage")
@@ -1946,6 +2196,68 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         })
       );
+
+    new Setting(containerEl)
+      .setName("Panoramic Mural theme")
+      .setDesc(
+        this.plugin.isAtelierUnlocked()
+          ? "Includes 4 unlocked Atelier Collector Mural themes (1890s Cyanotype, Illuminated Parchment, Swiss Bauhaus, Obsidian Synthwave)."
+          : "Choose Auto, Dark, or Light (press Alt+Shift+E or rapid-click ✨ 5× to unlock 4 collector Atelier Mural themes)."
+      )
+      .addDropdown((d) => {
+        for (const [val, lbl] of this.plugin.getMuralThemeOptions({ currentTheme: this.plugin.settings.muralTheme })) {
+          d.addOption(val, lbl);
+        }
+        d.setValue(this.plugin.settings.muralTheme || "auto").onChange(async (v) => {
+          this.plugin.settings.muralTheme = v;
+          await this.plugin.saveSettings();
+        });
+      });
+
+    if (this.plugin.isAtelierUnlocked()) {
+      new Setting(containerEl)
+        .setName("Show Atelier Collector Mural themes")
+        .setDesc("Display the 4 museum-grade Atelier themes in Panoramic Mural export pickers.")
+        .addToggle((t) =>
+          t.setValue(this.plugin.settings.showAtelierThemes !== false).onChange(async (v) => {
+            this.plugin.settings.showAtelierThemes = v;
+            const atelierIds = Core.ATELIER_THEME_IDS || ["cyanotype", "parchment", "bauhaus", "synthwave"];
+            if (!v && atelierIds.includes(String(this.plugin.settings.muralTheme || "").toLowerCase())) {
+              this.plugin.settings.muralTheme = "auto";
+            }
+            await this.plugin.saveSettings();
+            this.plugin.propagateAtelierStateToSuite(true, v);
+            this.display();
+          })
+        );
+    }
+
+    new Setting(containerEl)
+      .setName("Milestone Constellation Shimmer (Swanson A-B-C bridge discovery)")
+      .setDesc("Traces a subtle 2-second golden constellation shimmer and quiet scholarly aphorism when your corpus uncovers its first Swanson A-B-C bridge.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.enableMilestoneShimmer !== false).onChange(async (v) => {
+          this.plugin.settings.enableMilestoneShimmer = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    const chimeSetting = new Setting(containerEl)
+      .setName("Studio Focus Chime on synthesis completion")
+      .setDesc("Synthesizes a warm pure-WebAudio 2-note Rhodes pentatonic chord when optional AI synthesis completes (zero audio files; muted by default).");
+    if (typeof chimeSetting.addButton === "function") {
+      chimeSetting.addButton((b) =>
+        b.setButtonText("▶ Preview Chime").onClick(() => {
+          this.plugin.playStudioFocusChime({ force: true });
+        })
+      );
+    }
+    chimeSetting.addToggle((t) =>
+      t.setValue(!!this.plugin.settings.focusChimeEnabled).onChange(async (v) => {
+        this.plugin.settings.focusChimeEnabled = v;
+        await this.plugin.saveSettings();
+      })
+    );
   }
 }
 
@@ -1954,6 +2266,11 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
 class TaxonomyConstellationPlugin extends Plugin {
   async onload() {
     this.settings = Object.assign({}, DEFAULT_SETTINGS, (await this.loadData()) || {});
+    if (globalThis.__ASSTROLE_ATELIER_UNLOCKED__ === true && !this.settings.atelierUnlocked) {
+      this.settings.atelierUnlocked = true;
+    } else if (this.settings.atelierUnlocked) {
+      globalThis.__ASSTROLE_ATELIER_UNLOCKED__ = true;
+    }
 
     this.registerView(VIEW_TYPE_CONSTELLATION, (leaf) => new ConstellationView(leaf, this));
     this.addRibbonIcon("sparkles", "Open Taxonomy Constellation", () => this.activateView());
@@ -1985,7 +2302,25 @@ class TaxonomyConstellationPlugin extends Plugin {
       name: "Launch 60-Second Interactive Demo Constellation",
       callback: async () => {
         const view = await this.activateView();
-        if (view) view.loadCorpusBundle(Core.buildStarterDemoCorpus(), { notice: true });
+        if (view) view.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
+      },
+    });
+    this.addCommand({
+      id: "constellation-live-playground",
+      name: "🧪 Launch 60-Second Live Playground Note (Zero-Download Sandbox)",
+      callback: () => this.launchLivePlayground(),
+    });
+    this.addCommand({
+      id: "constellation-browse-discipline-presets",
+      name: "📚 Browse Curated Discipline Methodology Presets…",
+      callback: () => this.openDisciplinePresetsModal(),
+    });
+    this.addCommand({
+      id: "constellation-unlock-atelier-epoche",
+      name: "✨ Epoché: Unlock Atelier Collector Mural Themes",
+      hotkeys: [{ modifiers: ["Alt", "Shift"], key: "E" }],
+      callback: () => {
+        this.unlockAtelierThemes();
       },
     });
     this.addCommand({
@@ -2018,7 +2353,7 @@ class TaxonomyConstellationPlugin extends Plugin {
       callback: async () => {
         const view = await this.activateView();
         new HowToReadConstellationModal(this.app, this, () => {
-          if (view) view.loadCorpusBundle(Core.buildStarterDemoCorpus(), { notice: true });
+          if (view) view.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
         }).open();
       },
     });
@@ -2065,6 +2400,9 @@ class TaxonomyConstellationPlugin extends Plugin {
     const tpt = plugins["taxonomy-pdf-triage"];
     if (tpt && typeof tpt.resolveActiveTaxonomy === "function") {
       try { return tpt.resolveActiveTaxonomy(); } catch (_) {}
+    }
+    if (Array.isArray(this.settings.customSlots) && this.settings.customSlots.length) {
+      return { source: "constellation-custom", slots: this.settings.customSlots };
     }
     return { source: "built-in", slots: Core.DEFAULT_SLOTS };
   }
@@ -2127,7 +2465,7 @@ class TaxonomyConstellationPlugin extends Plugin {
   async loadScopeIntoView(choice, view) {
     if (!choice || !view) return;
     if (choice.kind === "demo") {
-      view.loadCorpusBundle(Core.buildStarterDemoCorpus(), { notice: true });
+      view.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
       return;
     }
     if (choice.kind === "current-folder") {
@@ -2174,7 +2512,7 @@ class TaxonomyConstellationPlugin extends Plugin {
           try {
             const zotItems = await fetchZoteroCollectionItemsWithChildren(col.key);
             const corpus = Core.harvestCorpus(
-              { zoteroItems },
+              { zoteroItems: zotItems },
               {
                 taxonomy: this.resolveActiveTaxonomy(),
                 scopeLabel: `Zotero: ${col.name}`,
@@ -2537,8 +2875,18 @@ class TaxonomyConstellationPlugin extends Plugin {
     return await this.app.vault.createBinary(clean, buf);
   }
 
-  resolveExportTheme() {
-    if (this.settings.muralTheme === "light" || this.settings.muralTheme === "dark") return this.settings.muralTheme;
+  resolveExportTheme(themeOverride = "") {
+    const raw = String(themeOverride || this.settings.muralTheme || "auto").toLowerCase();
+    if (
+      raw === "light" ||
+      raw === "dark" ||
+      raw === "cyanotype" ||
+      raw === "parchment" ||
+      raw === "bauhaus" ||
+      raw === "synthwave"
+    ) {
+      return raw;
+    }
     const doc = getDoc(null);
     return doc && doc.body && doc.body.classList.contains("theme-light") ? "light" : "dark";
   }
@@ -2547,11 +2895,11 @@ class TaxonomyConstellationPlugin extends Plugin {
     return String(state?.corpus?.scopeLabel || "Corpus").replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_").slice(0, 48);
   }
 
-  async exportPanoramicMural(state, format) {
+  async exportPanoramicMural(state, format, themeOverride = "") {
     const folder = normalizePath(this.settings.outputFolder || "_Constellation_Exports");
     await this.ensureFolder(folder);
     const slug = this.safeScopeSlug(state);
-    const theme = this.resolveExportTheme();
+    const theme = this.resolveExportTheme(themeOverride);
     const vaultName = this.app.vault.getName ? this.app.vault.getName() : "Vault";
     const opts = { theme, mode: state.mode, obsidianVaultName: vaultName };
 
@@ -2621,6 +2969,378 @@ class TaxonomyConstellationPlugin extends Plugin {
     const target = normalizePath(`${folder}/Constellation_Advisor_Brief_${slug}.html`);
     await this.writeOrOverwriteText(target, html);
     new Notice(`Exported Standalone Interactive HTML Advisor Brief: ${target}`);
+    return target;
+  }
+
+  // ── v1.1.0 Atelier Collector Mural Themes, Swanson Milestone, Chime, Presets & Playground ──
+
+  isAtelierUnlocked() {
+    return Boolean(this.settings.atelierUnlocked || globalThis.__ASSTROLE_ATELIER_UNLOCKED__);
+  }
+
+  isAtelierThemesVisible(currentTheme = "") {
+    const cur = String(currentTheme || "").toLowerCase();
+    const atelierIds = Array.isArray(Core.ATELIER_THEME_IDS)
+      ? Core.ATELIER_THEME_IDS
+      : ["cyanotype", "parchment", "bauhaus", "synthwave"];
+    if (atelierIds.includes(cur)) return true;
+    return this.isAtelierUnlocked() && this.settings.showAtelierThemes !== false;
+  }
+
+  getMuralThemeOptions({ currentTheme = "" } = {}) {
+    const opts = [
+      ["auto", "Match Obsidian theme"],
+      ["dark", "Dark canvas"],
+      ["light", "Light paper canvas"],
+    ];
+    if (this.isAtelierThemesVisible(currentTheme)) {
+      opts.push(
+        ["cyanotype", "📐 1890s Blueprint Cyanotype"],
+        ["parchment", "📜 Illuminated Manuscript Parchment"],
+        ["bauhaus", "🟥 Swiss Bauhaus Grid"],
+        ["synthwave", "🌃 Obsidian Synthwave"]
+      );
+    }
+    return opts;
+  }
+
+  propagateAtelierStateToSuite(unlocked, showThemes = true) {
+    if (unlocked) globalThis.__ASSTROLE_ATELIER_UNLOCKED__ = true;
+    const plugins = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
+    for (const id of ["taxonomy-notetaker", "taxonomy-pdf-triage"]) {
+      const p = plugins[id];
+      if (p && p.settings) {
+        p.settings.atelierUnlocked = Boolean(unlocked);
+        p.settings.showAtelierThemes = Boolean(showThemes);
+        if (typeof p.saveSettings === "function") {
+          Promise.resolve(p.saveSettings()).catch(() => {});
+        }
+      }
+    }
+  }
+
+  playPrismaticShimmer(targetEl = null) {
+    const doc = getDoc(targetEl);
+    const el =
+      targetEl ||
+      (doc && typeof doc.querySelector === "function" ? doc.querySelector(".tct-suite-strip") : null);
+    if (!el || !el.classList) return;
+    el.classList.remove("is-prismatic-shimmer");
+    el.classList.add("is-prismatic-shimmer");
+    if (typeof setTimeout === "function") {
+      setTimeout(() => {
+        try { el.classList.remove("is-prismatic-shimmer"); } catch (_) {}
+      }, 1550);
+    }
+  }
+
+  async unlockAtelierThemes({ targetEl = null, silent = false } = {}) {
+    const wasUnlocked = this.isAtelierUnlocked();
+    this.settings.atelierUnlocked = true;
+    this.settings.showAtelierThemes = true;
+    await this.saveSettings();
+    this.propagateAtelierStateToSuite(true, true);
+    this.playPrismaticShimmer(targetEl);
+    if (!silent) {
+      new Notice(
+        wasUnlocked
+          ? "✨ Epoché! Atelier Collector Mural Themes active (1890s Cyanotype · Illuminated Parchment · Swiss Bauhaus · Obsidian Synthwave)."
+          : "✨ Epoché! Unlocked 4 Atelier Collector Panoramic Mural Themes across the Researcher Suite!",
+        5500
+      );
+    }
+    return true;
+  }
+
+  recordSparkleClick(targetEl = null, onUnlocked = null) {
+    const now = Date.now();
+    this._sparkleTapTimes = (this._sparkleTapTimes || []).filter((t) => now - t <= 2200);
+    this._sparkleTapTimes.push(now);
+    if (this._sparkleTapTimes.length >= 5) {
+      this._sparkleTapTimes = [];
+      this.unlockAtelierThemes({ targetEl })
+        .then(() => {
+          if (typeof onUnlocked === "function") onUnlocked();
+        })
+        .catch(() => {});
+      return true;
+    }
+    return false;
+  }
+
+  playStudioFocusChime({ force = false } = {}) {
+    if (!force && !this.settings.focusChimeEnabled) return false;
+    return synthesizeConstellationFocusChime();
+  }
+
+  async checkAndRecordSwansonMilestone() {
+    if (this.settings.swansonMilestoneShown) return null;
+    this.settings.swansonMilestoneShown = true;
+    await this.saveSettings();
+    if (this.settings.enableMilestoneShimmer === false) return null;
+    const pool = Array.isArray(Core.SWANSON_MILESTONE_APHORISMS) && Core.SWANSON_MILESTONE_APHORISMS.length
+      ? Core.SWANSON_MILESTONE_APHORISMS
+      : ["First Swanson A-B-C bridge discovered: two non-citing literatures just connected across an unshared concept."];
+    return pool[0];
+  }
+
+  openDisciplinePresetsModal(onComplete = null) {
+    const modal = new ConstellationDisciplinePresetModal(this.app, this, { onComplete });
+    modal.open();
+    return modal;
+  }
+
+  async applyDisciplinePack(packId, scope = "both") {
+    const pack = typeof Core.getDisciplinePackById === "function" ? Core.getDisciplinePackById(packId) : null;
+    if (!pack) throw new Error(`Unknown discipline preset: ${packId}`);
+
+    const importPal = scope !== "objectives" && Array.isArray(pack.slots) && pack.slots.length;
+    const importObj = scope !== "palette" && Array.isArray(pack.objectives) && pack.objectives.length;
+
+    if (importObj) {
+      const merged = Array.isArray(this.settings.researchProfiles) ? this.settings.researchProfiles.slice() : [];
+      for (const obj of pack.objectives) {
+        const clean = Object.assign({}, obj, { enabled: true, archived: false });
+        const idx = merged.findIndex((p) => p && p.id === clean.id);
+        if (idx >= 0) merged[idx] = clean;
+        else merged.push(clean);
+      }
+      this.settings.researchProfiles = merged;
+
+      const tpt = this.app?.plugins?.plugins?.["taxonomy-pdf-triage"];
+      if (tpt && tpt.settings && Array.isArray(tpt.settings.researchProfiles)) {
+        for (const obj of pack.objectives) {
+          const clean = Object.assign({}, obj, { enabled: true, archived: false });
+          const idx = tpt.settings.researchProfiles.findIndex((p) => p && p.id === clean.id);
+          if (idx >= 0) tpt.settings.researchProfiles[idx] = clean;
+          else tpt.settings.researchProfiles.push(clean);
+        }
+        if (typeof tpt.saveSettings === "function") await tpt.saveSettings();
+      }
+    }
+
+    if (importPal) {
+      this.settings.customSlots = pack.slots.map((s) => Object.assign({}, s, { enabled: true }));
+      const plugins = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
+      const nt = plugins["taxonomy-notetaker"];
+      if (nt && Array.isArray(nt.settings?.slots)) {
+        for (const s of pack.slots) {
+          const dst = nt.settings.slots.find((x) => String(x.num) === String(s.num));
+          if (dst) {
+            dst.hex = s.hex;
+            dst.name = s.name;
+            dst.label = s.label || "";
+          }
+        }
+        if (typeof nt.saveSettings === "function") await nt.saveSettings();
+      }
+      const tpt = plugins["taxonomy-pdf-triage"];
+      if (tpt && Array.isArray(tpt.settings?.ownSlots)) {
+        for (const s of pack.slots) {
+          const dst = tpt.settings.ownSlots.find((x) => String(x.num) === String(s.num));
+          if (dst) {
+            dst.hex = s.hex;
+            dst.name = s.name;
+            dst.label = s.label || "";
+          }
+        }
+        if (typeof tpt.saveSettings === "function") await tpt.saveSettings();
+      }
+    }
+
+    await this.saveSettings();
+    const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE_CONSTELLATION) || [];
+    for (const leaf of leaves) {
+      if (leaf && leaf.view && leaf.view.state) {
+        leaf.view.state.activeProfiles = this.resolveActiveProfiles();
+        if (leaf.view.state.corpus && importPal) {
+          leaf.view.state.corpus.taxonomy = this.resolveActiveTaxonomy();
+        }
+        if (typeof leaf.view.renderAll === "function") leaf.view.renderAll();
+      }
+    }
+    new Notice(`Imported "${pack.title}" (${scope === "both" ? "9 slots + 2 objectives" : scope}).`);
+    return pack;
+  }
+
+  async refreshCompanionPalette(payload = null) {
+    if (payload && Array.isArray(payload.slots) && payload.slots.length) {
+      this.settings.customSlots = payload.slots.map((s, idx) => ({
+        num: String(s.num || idx + 1),
+        hex: Core.validHex(s.hex, "#FFD400"),
+        name: String(s.name || `Slot ${idx + 1}`),
+        label: String(s.label || ""),
+        enabled: s.enabled !== false,
+      }));
+      await this.saveSettings();
+    }
+    const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE_CONSTELLATION) || [];
+    for (const leaf of leaves) {
+      if (leaf && leaf.view && leaf.view.state && leaf.view.state.corpus) {
+        leaf.view.state.corpus.taxonomy = this.resolveActiveTaxonomy();
+        if (typeof leaf.view.renderAll === "function") leaf.view.renderAll();
+      }
+    }
+    return true;
+  }
+
+  async syncPaletteAcrossSuite() {
+    const plugins = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
+    let synced = 0;
+    const nt = plugins["taxonomy-notetaker"];
+    const tpt = plugins["taxonomy-pdf-triage"];
+    if (nt && typeof nt.syncPaletteAcrossSuite === "function") {
+      return await nt.syncPaletteAcrossSuite();
+    }
+    if (tpt && typeof tpt.syncPaletteAcrossSuite === "function") {
+      return await tpt.syncPaletteAcrossSuite();
+    }
+    const tax = this.resolveActiveTaxonomy();
+    if (nt && Array.isArray(nt.settings?.slots)) {
+      for (const s of tax.slots) {
+        const dst = nt.settings.slots.find((x) => String(x.num) === String(s.num));
+        if (dst) {
+          dst.hex = s.hex;
+          dst.name = s.name;
+          dst.label = s.label || "";
+        }
+      }
+      if (typeof nt.saveSettings === "function") await nt.saveSettings();
+      synced++;
+    }
+    if (tpt && Array.isArray(tpt.settings?.ownSlots)) {
+      for (const s of tax.slots) {
+        const dst = tpt.settings.ownSlots.find((x) => String(x.num) === String(s.num));
+        if (dst) {
+          dst.hex = s.hex;
+          dst.name = s.name;
+          dst.label = s.label || "";
+        }
+      }
+      if (typeof tpt.saveSettings === "function") await tpt.saveSettings();
+      synced++;
+    }
+    return synced;
+  }
+
+  getSuiteHealthStatus() {
+    const plugins = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
+    const bridgePlugin =
+      plugins["obsidian-zotlit-zotflow-bridge"] ||
+      plugins["zotlit-zotflow-bridge"] ||
+      plugins["zotflow"] ||
+      null;
+    const ntPlugin = plugins["taxonomy-notetaker"] || null;
+    const tptPlugin = plugins["taxonomy-pdf-triage"] || null;
+
+    const companions = [
+      {
+        id: "bridge",
+        label: "Bridge",
+        active: Boolean(bridgePlugin),
+        version: bridgePlugin?.manifest?.version || "",
+        tooltip: bridgePlugin
+          ? "Zotero ⇄ Obsidian literature bridge active"
+          : "Optional: install ZotLit + ZotFlow Bridge for 1-click Zotero 7 PDF & note deep-links",
+      },
+      {
+        id: "notetaker",
+        label: "Note-Taker",
+        active: Boolean(ntPlugin),
+        version: ntPlugin?.manifest?.version || "",
+        tooltip: ntPlugin
+          ? "Taxonomy Note-Taker active (canonical 9-slot semantic palette)"
+          : "Optional: install Taxonomy Note-Taker for Alt+1..9 live manual coding & Summary Cards",
+      },
+      {
+        id: "triage",
+        label: "PDF Triage",
+        active: Boolean(tptPlugin),
+        version: tptPlugin?.manifest?.version || "",
+        tooltip: tptPlugin
+          ? "Taxonomy PDF Triage active (auto-inheriting credentials & Research Objectives)"
+          : "Optional: install Taxonomy PDF Triage for verbatim PDF auto-highlighting & Visual Books",
+      },
+      {
+        id: "constellation",
+        label: "Constellation",
+        active: true,
+        version: this.manifest?.version || "1.1.0",
+        tooltip: "Taxonomy Constellation active (cross-corpus Louvain clusters, Swanson A-B-C bridges & 5-Zone Murals)",
+      },
+    ];
+
+    const src = (this.settings.inheritTriageConfig && tptPlugin?.settings) || this.settings;
+    const prov = String(src.provider || "gemini").toLowerCase();
+    let providerSummary = "100% Offline Graph + ";
+    if (prov === "anthropic") {
+      providerSummary += `Claude (${src.anthropicModel || "claude-sonnet-5-5"})`;
+    } else if (prov === "openai") {
+      const isLocal = Core.isLocalLLM({ provider: "openai", baseURL: src.openaiBaseURL || "" });
+      providerSummary += `${isLocal ? "Local LLM" : "OpenAI-Compat"} (${src.openaiModel || "qwen2.5:7b"})`;
+    } else {
+      providerSummary += `Gemini (${src.geminiModel || "gemini-3.8-flash"})`;
+    }
+    return { companions, providerSummary };
+  }
+
+  async launchLivePlayground() {
+    const plugins = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
+    const tpt = plugins["taxonomy-pdf-triage"];
+    if (tpt && typeof tpt.launchLivePlayground === "function") {
+      return await tpt.launchLivePlayground();
+    }
+    const nt = plugins["taxonomy-notetaker"];
+    if (nt && typeof nt.launchLivePlayground === "function") {
+      return await nt.launchLivePlayground();
+    }
+    const tax = this.resolveActiveTaxonomy();
+    const slotHex = (num, fb) => {
+      const s = (tax.slots || []).find((x) => String(x.num) === String(num));
+      return Core.validHex(s?.hex, fb).toLowerCase();
+    };
+    const h4 = slotHex("4", "#5FB236");
+    const h5 = slotHex("5", "#2EA8E5");
+    const h2 = slotHex("2", "#F19837");
+    const h7 = slotHex("7", "#E56EEE");
+    const iso = new Date().toISOString().slice(0, 10);
+    const md = [
+      "---",
+      'title: "60-Second Live Playground — Urban Microclimate Sensors & Civic Adaptation"',
+      'citekey: "sandbox2026microclimate"',
+      "year: 2026",
+      `created: "${iso}"`,
+      "tags:",
+      "  - taxonomy-playground",
+      "  - cc-by-sandbox",
+      "---",
+      "",
+      "# 🧪 60-Second Researcher Suite Playground (CC-BY 4.0 Sandbox)",
+      "",
+      "> [!tip]+ Try Every Feature Right Here in 60 Seconds (Zero Downloads Required)",
+      "> 1. **10s — Manual Palette (`Alt+1..9`):** Select any sentence in **Section 1** below to code with your 9-slot semantic palette.",
+      "> 2. **25s — AI Semantic Zing (`✨ Zing`):** Select **Section 2** (60+ characters) and run **`✨ Zing`**.",
+      "> 3. **40s — Summary Card, Visual Book & Constellation:** Section 3 is pre-coded below — open **Taxonomy Constellation** and harvest `_Taxonomy_Playground` (or launch the 8-paper Constellation Demo) immediately with **zero API key**!",
+      "> 4. **55s — Collector Easter Egg (*Epoché!*):** Press **`Alt+Shift+E`** (or rapid-click **`✨`** 5×) to unlock the 4 **Atelier Panoramic Mural Themes**.",
+      "",
+      "## 1. Methods & Deployment Scope *(Select a sentence here to test `Alt+1..9`)*",
+      "",
+      "Across fourteen consecutive months, eighteen solar-powered microclimate sensor nodes were co-deployed with public branch libraries and neighborhood cooling coalitions across three dense transit corridors (N = 18 stations, 5-minute sampling intervals) [p. 14]. Calibration audits paired low-cost aspirated thermistors against reference meteorological stations while resident stewards logged canopy shade, pavement albedo, and evening plaza occupancy in shared field ledgers [p. 15].",
+      "",
+      "## 2. Empirical Cooling & Governance Dynamics *(Select this paragraph to test `✨ Zing`)*",
+      "",
+      "Block-level street-tree corridors combined with permeable courtyard surfacing reduced nocturnal ambient temperatures by a mean of 2.4 °C compared with adjacent unshaded arterial blocks during four July heat-advisory waves (95% CI: 1.9–2.8 °C) [p. 19]. Crucially, sensor stations co-maintained by library youth fellows and tenant associations achieved 96.4% continuous data uptime, outperforming contractor-only municipal kiosks by twenty-two percentage points while directly informing hyperlocal misting-station hours [p. 21].",
+      "",
+      "## 3. Pre-Coded Synthesis Paragraph *(Ready right now for Constellation, Summary Card & Visual Book!)*",
+      "",
+      `<span style="background-color: ${h5}40" title="Framework & Concepts">Civic microclimate commons treat environmental sensing not merely as passive telemetry, but as accountable public infrastructure linking neighborhood observation to municipal adaptation budgets</span> [p. 22]. <span style="background-color: ${h4}40" title="Empirical Findings">Neighborhoods that paired open telemetry dashboards with quarterly cooling-charter hearings secured three times as many shade-corridor retrofits within a single budget cycle</span> [p. 23]. <span style="background-color: ${h2}40" title="Tensions & Limits">However, short-term grant horizons and fragmented liability rules around sidewalk hardware repeatedly delayed sensor mounting on privately owned commercial facades</span> [p. 24]. <span style="background-color: ${h7}40" title="Knowledge Gaps">Future longitudinal studies should examine whether participatory thermal mapping sustains municipal maintenance funding across multi-year administrative transitions</span> [p. 26].`,
+      "",
+    ].join("\n");
+    await this.ensureFolder("_Taxonomy_Playground");
+    const target = normalizePath("_Taxonomy_Playground/60-Second Researcher Suite Playground.md");
+    await this.writeOrOverwriteText(target, md);
+    await this.openVaultPath(target);
+    new Notice("🧪 Opened 60-Second Live Playground — try Alt+1..9, ✨ Zing, Constellation, or Alt+Shift+E!");
     return target;
   }
 }

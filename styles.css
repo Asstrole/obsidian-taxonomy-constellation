@@ -510,13 +510,163 @@
 
 .tct-suite-strip {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 8px;
   margin-bottom: 14px;
-  padding: 9px 12px;
-  border-radius: 9px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  background: var(--background-secondary);
+  transition: box-shadow 220ms ease, border-color 220ms ease;
+}
+
+.tct-suite-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tct-suite-pills,
+.tct-suite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tct-suite-provider {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes tctPrismaticPulse {
+  0% {
+    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.65), 0 0 16px rgba(56, 189, 248, 0.35);
+    border-color: #38bdf8;
+  }
+  35% {
+    box-shadow: 0 0 0 2px rgba(232, 121, 249, 0.78), 0 0 24px rgba(232, 121, 249, 0.45);
+    border-color: #e879f9;
+  }
+  70% {
+    box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.78), 0 0 24px rgba(250, 204, 21, 0.45);
+    border-color: #facc15;
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0);
+  }
+}
+
+.is-prismatic-shimmer {
+  animation: tctPrismaticPulse 1.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes tctGoldenMilestoneSweep {
+  0% {
+    box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.3), 0 0 0 rgba(250, 204, 21, 0);
+  }
+  45% {
+    box-shadow: inset 0 0 0 1.5px rgba(250, 204, 21, 0.94), 0 0 22px rgba(250, 204, 21, 0.38);
+    border-color: rgba(250, 204, 21, 0.94);
+  }
+  100% {
+    box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.45), 0 0 0 rgba(250, 204, 21, 0);
+  }
+}
+
+@keyframes tctConstellationArc {
+  0% {
+    stroke-dashoffset: 320;
+    opacity: 0.15;
+  }
+  45% {
+    opacity: 0.95;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+.tct-milestone-banner {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 14px;
+  background: rgba(250, 204, 21, 0.14);
+  border-bottom: 1px solid rgba(250, 204, 21, 0.48);
+  font-size: 12px;
+  font-style: italic;
+}
+
+.tct-milestone-banner.is-hidden {
+  display: none;
+}
+
+.tct-milestone-banner.is-milestone-shimmer {
+  animation: tctGoldenMilestoneSweep 2.1s ease-out;
+}
+
+.tct-milestone-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.tct-milestone-path {
+  fill: none;
+  stroke: #facc15;
+  stroke-width: 1.6;
+  stroke-dasharray: 320;
+  stroke-dashoffset: 320;
+  animation: tctConstellationArc 2.1s ease-out forwards;
+}
+
+.tct-milestone-star {
+  fill: #fde047;
+  opacity: 0.88;
+}
+
+.tct-milestone-text {
+  flex: 1 1 auto;
+}
+
+.tct-export-theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: 8px;
   border: 1px solid var(--background-modifier-border);
   background: var(--background-secondary);
+}
+
+.tct-preset-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 62vh;
+  overflow-y: auto;
+  margin: 8px 0 12px;
+  padding-right: 4px;
+}
+
+.tct-preset-slots,
+.tct-preset-objs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
 }
 
 .tct-picker-list {

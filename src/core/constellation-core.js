@@ -6784,11 +6784,182 @@
     return rgbToHex(r1 * w + r2 * (1 - w), g1 * w + g2 * (1 - w), b1 * w + b2 * (1 - w));
   }
 
+  const MURAL_THEMES = [
+    { id: "dark", label: "Dark", menuLabel: "🌙 Scholarly Dark", atelier: false, excalidrawTheme: "dark" },
+    { id: "light", label: "Light", menuLabel: "☀️ Warm Paper Light", atelier: false, excalidrawTheme: "light" },
+    { id: "cyanotype", label: "📐 1890s Blueprint Cyanotype", menuLabel: "📐 1890s Blueprint Cyanotype (Atelier)", atelier: true, excalidrawTheme: "dark" },
+    { id: "parchment", label: "📜 Illuminated Manuscript Parchment", menuLabel: "📜 Illuminated Manuscript Parchment (Atelier)", atelier: true, excalidrawTheme: "light" },
+    { id: "bauhaus", label: "🟥 Swiss Bauhaus Grid", menuLabel: "🟥 Swiss Bauhaus Grid (Atelier)", atelier: true, excalidrawTheme: "light" },
+    { id: "synthwave", label: "🌃 Obsidian Synthwave", menuLabel: "🌃 Obsidian Synthwave (Atelier)", atelier: true, excalidrawTheme: "dark" },
+  ];
+
+  const ATELIER_THEME_IDS = ["cyanotype", "parchment", "bauhaus", "synthwave"];
+
+  function normalizeMuralThemeName(themeName) {
+    const raw = String(themeName || "dark").trim().toLowerCase();
+    if (raw === "light" || raw === "cyanotype" || raw === "parchment" || raw === "bauhaus" || raw === "synthwave") {
+      return raw;
+    }
+    return "dark";
+  }
+
   function getMuralTheme(themeName) {
-    const isLight = String(themeName || "dark").toLowerCase() === "light";
-    if (isLight) {
+    const mode = normalizeMuralThemeName(themeName);
+    if (mode === "cyanotype") {
+      return {
+        theme: "cyanotype",
+        excalidrawTheme: "dark",
+        isAtelier: true,
+        cardRoundness: null,
+        gridMinor: "#103962",
+        gridMajor: "#184C80",
+        ornamentPrimary: "#7EC8FA",
+        ornamentSecondary: "#2C6FA8",
+        canvasBg: "#0A2948",
+        zoneBg: "#0E355C",
+        zoneBorder: "#5698CF",
+        zoneHeaderBg: "#134272",
+        cardBg: "#103A64",
+        cardBorder: "#68ACE3",
+        subCardBg: "#0B2C4D",
+        subCardBorder: "#2D6EA6",
+        titleText: "#F5FBFF",
+        bodyText: "#EAF6FF",
+        mutedText: "#AED8F5",
+        badgeBg: "#15487A",
+        badgeBorder: "#8ED0FC",
+        badgeText: "#F2F9FF",
+        linkBg: "#174F85",
+        linkBorder: "#A8DCFF",
+        linkText: "#F5FBFF",
+        channelBg: "#0C3054",
+        edgeLabelBg: "#0E355C",
+        footerBg: "#0C2F52",
+        goldAccent: "#E6F5FF",
+        amberNote: "#BBE3FF",
+        clashAccent: "#FFB370",
+        gapAccent: "#F0A8FF",
+        clusterAccents: ["#8ED0FC", "#7FE3C5", "#C9B3FF", "#FFE082", "#FF9EB5", "#7DD3FC"],
+      };
+    }
+    if (mode === "parchment") {
+      return {
+        theme: "parchment",
+        excalidrawTheme: "light",
+        isAtelier: true,
+        cardRoundness: { type: 3 },
+        gridMinor: "#E6D6B5",
+        gridMajor: "#D4BE94",
+        ornamentPrimary: "#9E2A2B",
+        ornamentSecondary: "#C59B27",
+        canvasBg: "#F3E7CE",
+        zoneBg: "#FBF5E6",
+        zoneBorder: "#BFA577",
+        zoneHeaderBg: "#EFE2C4",
+        cardBg: "#FCF7EB",
+        cardBorder: "#C7AF84",
+        subCardBg: "#FFFDF7",
+        subCardBorder: "#D6C29C",
+        titleText: "#241608",
+        bodyText: "#291A0A",
+        mutedText: "#5C4024",
+        badgeBg: "#EFE1C1",
+        badgeBorder: "#9E7322",
+        badgeText: "#2B1B0A",
+        linkBg: "#F7ECD2",
+        linkBorder: "#8C2D19",
+        linkText: "#6E1D1B",
+        channelBg: "#EADBC0",
+        edgeLabelBg: "#FBF5E6",
+        footerBg: "#EADBC0",
+        goldAccent: "#9A6E08",
+        amberNote: "#8C2D19",
+        clashAccent: "#A63A14",
+        gapAccent: "#86198F",
+        clusterAccents: ["#8C2D19", "#1E5631", "#5B3256", "#9A6E08", "#1F4E78", "#7A3E1D"],
+      };
+    }
+    if (mode === "bauhaus") {
+      return {
+        theme: "bauhaus",
+        excalidrawTheme: "light",
+        isAtelier: true,
+        cardRoundness: null,
+        gridMinor: "#DEDAD0",
+        gridMajor: "#111111",
+        ornamentPrimary: "#D92B2B",
+        ornamentSecondary: "#1B4DB8",
+        ornamentTertiary: "#F2B705",
+        canvasBg: "#F2F0E8",
+        zoneBg: "#FFFFFF",
+        zoneBorder: "#111111",
+        zoneHeaderBg: "#ECE9DF",
+        cardBg: "#FFFFFF",
+        cardBorder: "#111111",
+        subCardBg: "#F6F4EC",
+        subCardBorder: "#18181B",
+        titleText: "#111111",
+        bodyText: "#111111",
+        mutedText: "#3F3F46",
+        badgeBg: "#111111",
+        badgeBorder: "#111111",
+        badgeText: "#FFFFFF",
+        linkBg: "#EEF2FF",
+        linkBorder: "#1B4DB8",
+        linkText: "#153B8F",
+        channelBg: "#E6E3D8",
+        edgeLabelBg: "#FFFFFF",
+        footerBg: "#E6E3D8",
+        goldAccent: "#B45309",
+        amberNote: "#9A3412",
+        clashAccent: "#D92B2B",
+        gapAccent: "#1B4DB8",
+        clusterAccents: ["#D92B2B", "#1B4DB8", "#B45309", "#111111", "#047857", "#7C2D12"],
+      };
+    }
+    if (mode === "synthwave") {
+      return {
+        theme: "synthwave",
+        excalidrawTheme: "dark",
+        isAtelier: true,
+        cardRoundness: { type: 3 },
+        gridMinor: "#181036",
+        gridMajor: "#2B1959",
+        ornamentPrimary: "#00F0FF",
+        ornamentSecondary: "#FF2A85",
+        canvasBg: "#0B0719",
+        zoneBg: "#140D2B",
+        zoneBorder: "#4E2F91",
+        zoneHeaderBg: "#1D133D",
+        cardBg: "#171030",
+        cardBorder: "#5C38AB",
+        subCardBg: "#0F0921",
+        subCardBorder: "#3A2370",
+        titleText: "#F8F5FF",
+        bodyText: "#EFEAFF",
+        mutedText: "#B9ADDB",
+        badgeBg: "#221647",
+        badgeBorder: "#00F0FF",
+        badgeText: "#E6FBFF",
+        linkBg: "#29134D",
+        linkBorder: "#FF2A85",
+        linkText: "#FFD1E6",
+        channelBg: "#100A22",
+        edgeLabelBg: "#150E2E",
+        footerBg: "#110A22",
+        goldAccent: "#FFB800",
+        amberNote: "#FFD166",
+        clashAccent: "#FF6B35",
+        gapAccent: "#FF2A85",
+        clusterAccents: ["#00F0FF", "#FF2A85", "#FFB800", "#A855F7", "#2EE59D", "#60A5FA"],
+      };
+    }
+    if (mode === "light") {
       return {
         theme: "light",
+        excalidrawTheme: "light",
+        isAtelier: false,
+        cardRoundness: { type: 3 },
         canvasBg: "#F7F6F1",
         zoneBg: "#FFFFFF",
         zoneBorder: "#CBD5E1",
@@ -6818,6 +6989,9 @@
     }
     return {
       theme: "dark",
+      excalidrawTheme: "dark",
+      isAtelier: false,
+      cardRoundness: { type: 3 },
       canvasBg: "#0D111A",
       zoneBg: "#131926",
       zoneBorder: "#2D3852",
@@ -7002,6 +7176,7 @@
     const elements = [];
     const updatedTs = 1765000000000;
     const theme = getMuralTheme(themeName);
+    const defaultRoundness = theme.cardRoundness !== undefined ? theme.cardRoundness : { type: 3 };
 
     function addRect({
       x, y, width, height,
@@ -7009,10 +7184,11 @@
       backgroundColor = "transparent",
       strokeWidth = 2,
       strokeStyle = "solid",
-      roundness = { type: 3 },
+      roundness = defaultRoundness,
       opacity = 100,
       link = null,
       customData = undefined,
+      locked = false,
     }) {
       const el = {
         id: mkId("r"),
@@ -7039,7 +7215,7 @@
         boundElements: [],
         updated: updatedTs,
         link: normalizeExcalidrawLink(link),
-        locked: false,
+        locked: Boolean(locked),
       };
       if (customData) el.customData = Object.assign({}, customData);
       elements.push(el);
@@ -7116,7 +7292,7 @@
       const rect = addRect({
         x, y, width: boxW, height: boxH,
         strokeColor, backgroundColor, strokeWidth: 1.2,
-        roundness: { type: 3 }, link,
+        roundness: defaultRoundness, link,
       });
       const cd = { tptFontWeight: "bold" };
       if (swatchColor) {
@@ -7218,13 +7394,70 @@
 
   // ── 5-Zone Zero-Overlap Panoramic Mural Layout Engine (Spec §4.2) ─────────
 
+  function prependAtelierMuralBackdrop(b, totalW, totalH) {
+    const T = b.theme;
+    if (!T || !T.isAtelier) return;
+    const splitIdx = b.elements.length;
+    const padX = 20;
+    const padY = 16;
+    const frameW = totalW - padX * 2;
+    const frameH = totalH - padY * 2;
+    const cd = { tptRole: "atelier-ornament", tptAtelierTheme: T.theme };
+
+    const addLine = (x, y, w, h, color) =>
+      b.addRect({
+        x, y, width: w, height: h,
+        strokeColor: "transparent",
+        backgroundColor: color,
+        strokeWidth: 0,
+        roundness: null,
+        customData: cd,
+        locked: true,
+      });
+
+    if (T.theme === "cyanotype") {
+      for (let gx = padX + 80; gx < totalW - padX; gx += 120) {
+        addLine(gx, padY + 6, 1, frameH - 12, gx % 360 === 0 ? T.gridMajor : T.gridMinor);
+        addLine(gx, padY, gx % 360 === 0 ? 2 : 1, gx % 360 === 0 ? 12 : 7, T.ornamentPrimary);
+        addLine(gx, totalH - padY - (gx % 360 === 0 ? 12 : 7), gx % 360 === 0 ? 2 : 1, gx % 360 === 0 ? 12 : 7, T.ornamentPrimary);
+      }
+      for (let gy = padY + 80; gy < totalH - padY; gy += 120) {
+        addLine(padX + 6, gy, frameW - 12, 1, gy % 360 === 0 ? T.gridMajor : T.gridMinor);
+        addLine(padX, gy, gy % 360 === 0 ? 12 : 7, gy % 360 === 0 ? 2 : 1, T.ornamentPrimary);
+        addLine(totalW - padX - (gy % 360 === 0 ? 12 : 7), gy, gy % 360 === 0 ? 12 : 7, gy % 360 === 0 ? 2 : 1, T.ornamentPrimary);
+      }
+      b.addRect({ x: padX, y: padY, width: frameW, height: frameH, strokeColor: T.ornamentPrimary, backgroundColor: "transparent", strokeWidth: 2, roundness: null, customData: cd, locked: true });
+      b.addRect({ x: padX + 8, y: padY + 8, width: frameW - 16, height: frameH - 16, strokeColor: T.ornamentSecondary, backgroundColor: "transparent", strokeWidth: 1, roundness: null, customData: cd, locked: true });
+    } else if (T.theme === "parchment") {
+      b.addRect({ x: padX, y: padY, width: frameW, height: frameH, strokeColor: T.ornamentPrimary, backgroundColor: "transparent", strokeWidth: 2.5, roundness: null, customData: cd, locked: true });
+      b.addRect({ x: padX + 9, y: padY + 9, width: frameW - 18, height: frameH - 18, strokeColor: T.ornamentSecondary, backgroundColor: "transparent", strokeWidth: 1.5, roundness: null, customData: cd, locked: true });
+    } else if (T.theme === "bauhaus") {
+      for (let gx = 200; gx < totalW - padX; gx += 200) addLine(gx, padY, 1, frameH, T.gridMinor);
+      for (let gy = 200; gy < totalH - padY; gy += 200) addLine(padX, gy, frameW, 1, T.gridMinor);
+      b.addRect({ x: padX, y: padY, width: frameW, height: frameH, strokeColor: "#111111", backgroundColor: "transparent", strokeWidth: 3.2, roundness: null, customData: cd, locked: true });
+      addLine(padX + 2, padY + 2, 160, 12, "#D92B2B");
+      addLine(padX + 162, padY + 2, 110, 12, "#F2B705");
+      addLine(padX + 272, padY + 2, 84, 12, "#1B4DB8");
+      addLine(totalW - padX - 240, totalH - padY - 14, 160, 12, "#1B4DB8");
+      addLine(totalW - padX - 80, totalH - padY - 14, 78, 12, "#F2B705");
+    } else if (T.theme === "synthwave") {
+      for (let gx = padX + 120; gx < totalW - padX; gx += 140) addLine(gx, padY + 6, 1, frameH - 12, T.gridMinor);
+      for (let gy = padY + 120; gy < totalH - padY; gy += 140) addLine(padX + 6, gy, frameW - 12, 1, gy % 420 === 0 ? T.gridMajor : T.gridMinor);
+      b.addRect({ x: padX, y: padY, width: frameW, height: frameH, strokeColor: T.ornamentSecondary, backgroundColor: "transparent", strokeWidth: 2.2, roundness: null, customData: cd, locked: true });
+      b.addRect({ x: padX + 8, y: padY + 8, width: frameW - 16, height: frameH - 16, strokeColor: T.ornamentPrimary, backgroundColor: "transparent", strokeWidth: 1.5, roundness: null, customData: cd, locked: true });
+    }
+
+    const backdrop = b.elements.splice(splitIdx);
+    if (backdrop.length) b.elements.unshift(...backdrop);
+  }
+
   function buildConstellationMuralLayout(
     { corpus, offlineGraph, trackA = null, trackB = null, activeProfiles = [] } = {},
     opts = {}
   ) {
     const safeCorpus = corpus || { sources: [], atoms: [], taxonomy: { slots: DEFAULT_SLOTS } };
     const graph = offlineGraph || analyzeCorpusOffline(safeCorpus);
-    const themeName = String(opts.theme || "dark").toLowerCase() === "light" ? "light" : "dark";
+    const themeName = normalizeMuralThemeName(opts.theme);
     const mode = String(opts.mode || (activeProfiles && activeProfiles.length ? "objective" : "epoche"));
     const dateISO = String(opts.dateISO || new Date().toISOString().slice(0, 10));
     const slots = resolveSlotsList(safeCorpus.taxonomy);
@@ -7988,13 +8221,17 @@
     b.addRect({ x: marginX, y: z5Y, width: innerW, height: footerH, strokeColor: T.zoneBorder, backgroundColor: T.footerBg, strokeWidth: 1.2 });
     b.addText({
       x: marginX + 20, y: z5Y + 17, width: innerW - 40, height: 22,
-      text: `Taxonomy Constellation v1.0.0  ·  100% Verbatim-Grounded Cross-Corpus Synthesis Mural  ·  Click any [p. X] or portal pill to jump straight to source PDF/Note  ·  Generated ${dateISO}`,
+      text: `Taxonomy Constellation v1.1.0  ·  100% Verbatim-Grounded Cross-Corpus Synthesis Mural  ·  Click any [p. X] or portal pill to jump straight to source PDF/Note  ·  Generated ${dateISO}`,
       fontSize: 13, lineHeight: 1.3, strokeColor: T.mutedText,
     });
     regBox(boxGroups.zone5Cards, "zone5_footer", marginX, z5Y, innerW, footerH);
 
     const totalH = z5Y + footerH + 48;
     regBox(boxGroups.zones, "zone5_health_footer", marginX, zone5StartY, innerW, z5Y + footerH - zone5StartY);
+
+    if (T.isAtelier) {
+      prependAtelierMuralBackdrop(b, totalW, totalH);
+    }
 
     return {
       builder: b,
@@ -8063,7 +8300,7 @@
     const { builder, bounds, themeName, mode, dateISO, scopeLabel } = layout;
 
     const appState = {
-      theme: builder.theme.theme,
+      theme: builder.theme.excalidrawTheme || (builder.theme.theme === "light" ? "light" : "dark"),
       viewBackgroundColor: builder.theme.canvasBg,
       currentItemFontFamily: 2,
       gridSize: null,
@@ -9174,6 +9411,290 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
 </html>`;
   }
 
+  const SWANSON_MILESTONE_APHORISMS = [
+    "First Swanson A-B-C bridge discovered: two non-citing literatures just connected across an unshared concept.",
+    "Swanson A-B-C bridge mapped: Don Swanson linked dietary fish oil and Raynaud syndrome this way in 1986.",
+    "Undiscovered public knowledge surfaced: Literature A and Literature C share a bridge neither cited.",
+  ];
+
+  const BUILTIN_DISCIPLINE_PACKS = [
+    {
+      id: "experimental-cognitive-psychology",
+      icon: "🧠",
+      name: "Experimental & Cognitive Psychology",
+      discipline: "Psychology & Behavioral Sciences",
+      summary: "9-slot experimental coding palette + 2 pre-primed objectives for cognitive mechanisms, internal validity, power, and replication boundaries.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Core Hypothesis", label: "Primary directional predictions, preregistered aims, and central claims" },
+        { num: "2", hex: "#F19837", name: "Confounds & Moderators", label: "Boundary conditions, demand characteristics, and alternative explanations" },
+        { num: "3", hex: "#FF6666", name: "Nulls & Replication Risk", label: "Failed replications, underpowered cells, and reversal warnings" },
+        { num: "4", hex: "#5FB236", name: "Empirical Effects", label: "Observed effect sizes, confidence intervals, manipulation checks, and outcomes" },
+        { num: "5", hex: "#2EA8E5", name: "Cognitive Mechanism", label: "Latent constructs, process models, mediators, and theoretical architecture" },
+        { num: "6", hex: "#9956BE", name: "Design & Stimuli", label: "Sample size, randomization, task paradigm, stimuli, and exclusion rules" },
+        { num: "7", hex: "#E56EEE", name: "Ecological & Open Gaps", label: "Unresolved mechanism questions, cross-cultural transfer, and longitudinal gaps" },
+        { num: "8", hex: "#7E8386", name: "Prior Paradigm Context", label: "Classic benchmark tasks, meta-analytic baselines, and historical lineage" },
+        { num: "9", hex: "#FFFFFF", name: "Operational Definition", label: "Exact measurement scale, response-time cutoffs, and scoring formulas" },
+      ],
+      profiles: [
+        {
+          id: "preset_psych_mechanism",
+          name: "Cognitive Mechanism & Internal Validity",
+          enabled: true,
+          color: "#2EA8E5",
+          objective: "Evaluate how experimental manipulations isolate the target cognitive process from task artifacts and competing explanations.",
+          contextBrief: "Prioritizes clear causal chain evidence: whether manipulation checks confirm construct activation, whether process-tracing or mediation distinguishes competing cognitive models, and whether stimulus controls rule out perceptual or response-bias confounds.",
+          lensEntries: [
+            { name: "Construct & Manipulation Fidelity", description: "How cleanly the experimental task operationalizes the target cognitive construct" },
+            { name: "Process & Mediator Evidence", description: "Behavioral, computational, or physiological evidence isolating the underlying mechanism" },
+            { name: "Competing Explanations", description: "Rival accounts such as speed-accuracy trade-offs, demand effects, or stimulus familiarity" },
+          ],
+        },
+        {
+          id: "preset_psych_replication",
+          name: "Statistical Power & Generalizability",
+          enabled: true,
+          color: "#5FB236",
+          objective: "Assess effect stability, sample adequacy, and boundary conditions across populations and ecological settings.",
+          contextBrief: "Examines statistical precision (sample power, effect-size intervals, multiple-comparison discipline) alongside external validity constraints across participant demographics, task modalities, and naturalistic decision environments.",
+          lensEntries: [
+            { name: "Power & Effect Precision", description: "Sample adequacy, effect magnitude, variance, and sensitivity analyses" },
+            { name: "Boundary Moderators", description: "Task parameters or individual differences where the effect attenuates or reverses" },
+            { name: "Ecological Transfer", description: "Extent to which laboratory task performance generalizes to real-world settings" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "qualitative-phenomenology-rta",
+      icon: "🪶",
+      name: "Qualitative Phenomenology & Reflexive Thematic Analysis",
+      discipline: "Qualitative Inquiry & Interpretive Social Science",
+      summary: "Interpretive 9-slot palette + 2 pre-primed objectives for lived-experience meaning-making, positionality, thick description, and negative cases.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Salient Lived Anchor", label: "Core experiential turning points and central interpretive insights" },
+        { num: "2", hex: "#F19837", name: "Tensions & Reflexivity", label: "Ambivalence, researcher positionality, contradiction, and interpretive doubt" },
+        { num: "3", hex: "#FF6666", name: "Rupture & Divergent Case", label: "Disconfirming accounts, negative cases, and structural breakdowns" },
+        { num: "4", hex: "#5FB236", name: "Emergent Themes", label: "Developed thematic patterns, situated meanings, and cross-participant resonances" },
+        { num: "5", hex: "#2EA8E5", name: "Sensitizing Concepts", label: "Phenomenological, hermeneutic, or sociocultural theoretical lenses" },
+        { num: "6", hex: "#9956BE", name: "Elicitation & Analytic Craft", label: "Interview/ethnographic design, purposive sampling, coding, and bracketing" },
+        { num: "7", hex: "#E56EEE", name: "Silences & Unasked Openings", label: "Unvoiced populations, temporal blind spots, and directions for deeper inquiry" },
+        { num: "8", hex: "#7E8386", name: "Lifeworld & Archive Context", label: "Institutional setting, historical milieu, and situated background" },
+        { num: "9", hex: "#FFFFFF", name: "Verbatim Voice Standout", label: "Vivid participant idioms, metaphors, and direct experiential expressions" },
+      ],
+      profiles: [
+        {
+          id: "preset_qual_lifeworld",
+          name: "Lived Experience & Situated Meaning-Making",
+          enabled: true,
+          color: "#E56EEE",
+          objective: "Explore how participants construct, negotiate, and narrate meaning within their concrete social and material lifeworlds.",
+          contextBrief: "Focuses on rich experiential texture rather than variable reduction: how embodied routines, institutional encounters, and intersubjective norms shape participants' lived sense-making, identity work, and moments of aporia or transition.",
+          lensEntries: [
+            { name: "Embodied Lifeworld Texture", description: "Concrete sensory, temporal, and relational dimensions of participants' accounts" },
+            { name: "Identity & Meaning Negotiation", description: "How participants interpret tensions between personal agency and social expectations" },
+            { name: "Divergent & Negative Voices", description: "Accounts that complicate or resist the dominant thematic narrative" },
+          ],
+        },
+        {
+          id: "preset_qual_trustworthiness",
+          name: "Methodological Integrity & Reflexive Depth",
+          enabled: true,
+          color: "#F19837",
+          objective: "Examine analytic transparency, researcher reflexivity, and contextual transferability across qualitative interpretations.",
+          contextBrief: "Evaluates qualitative rigor on constructivist terms: reflexive accounting of researcher positionality, clarity of theme development beyond topic summaries, and thick contextual grounding supporting reader transferability.",
+          lensEntries: [
+            { name: "Reflexivity & Bracketing", description: "Explicit reflection on how researcher standpoint and elicitation shaped data co-construction" },
+            { name: "Analytic Depth vs. Topic Summary", description: "Whether themes capture shared latent meaning rather than surface interview questions" },
+            { name: "Thick Contextual Grounding", description: "Sufficiency of setting and participant context to judge transferability" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "legal-governance-policy",
+      icon: "⚖️",
+      name: "Legal, Governance & Policy Analysis",
+      discipline: "Law, Regulation & Public Policy",
+      summary: "Doctrinal & regulatory 9-slot palette + 2 pre-primed objectives for statutory rules, jurisdictional splits, enforcement, and distributional equity.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Holding & Mandate", label: "Controlling legal holding, statutory command, or primary policy directive" },
+        { num: "2", hex: "#F19837", name: "Doctrinal Friction", label: "Circuit splits, constitutional tensions, ambiguity, and competing canons" },
+        { num: "3", hex: "#FF6666", name: "Prohibitions & Remedies", label: "Mandatory exclusions, sanctions, injunctive relief, and liability thresholds" },
+        { num: "4", hex: "#5FB236", name: "Compliance & Policy Effects", label: "Empirical regulatory outcomes, institutional behavior, and enforcement yield" },
+        { num: "5", hex: "#2EA8E5", name: "Doctrinal Test & Standard", label: "Multi-prong legal tests, standards of review, and statutory definitions" },
+        { num: "6", hex: "#9956BE", name: "Jurisdiction & Posture", label: "Forum, standing, procedural posture, agency mandate, and evidentiary record" },
+        { num: "7", hex: "#E56EEE", name: "Regulatory Gaps & Reform", label: "Statutory loopholes, emerging technology gaps, and de lege ferenda proposals" },
+        { num: "8", hex: "#7E8386", name: "Precedent & Legislative History", label: "Foundational cases, treaty lineage, committee reports, and prior rulemaking" },
+        { num: "9", hex: "#FFFFFF", name: "Operative Clause", label: "Exact statutory text, treaty article, or contractual provision" },
+      ],
+      profiles: [
+        {
+          id: "preset_law_doctrine",
+          name: "Doctrinal Architecture & Institutional Authority",
+          enabled: true,
+          color: "#FFD400",
+          objective: "Analyze the controlling legal standard, allocation of institutional competence, and remedial scope across authorities.",
+          contextBrief: "Maps how courts, legislatures, and administrative agencies allocate interpretive authority, define multi-factor doctrinal tests, resolve jurisdictional overlaps, and structure enforceable remedies.",
+          lensEntries: [
+            { name: "Controlling Standard & Elements", description: "Exact legal test, burden allocation, and threshold definitions" },
+            { name: "Institutional Competence", description: "Allocation of authority among courts, agencies, states, and private actors" },
+            { name: "Enforcement & Remedies", description: "Sanctions, safe harbors, private rights of action, and compliance mechanisms" },
+          ],
+        },
+        {
+          id: "preset_law_equity",
+          name: "Regulatory Implementation & Distributional Impact",
+          enabled: true,
+          color: "#FF6666",
+          objective: "Examine administrative feasibility, compliance evasion risks, and distributional consequences across affected stakeholders.",
+          contextBrief: "Bridges black-letter rules with real-world governance: administrative capacity bottlenecks, strategic regulatory arbitrage, and asymmetric compliance burdens on smaller or marginalized constituencies.",
+          lensEntries: [
+            { name: "Administrative Feasibility", description: "Agency monitoring capacity, evidentiary burdens, and implementation costs" },
+            { name: "Arbitrage & Loophole Risk", description: "Where statutory drafting leaves room for formal compliance that defeats substantive intent" },
+            { name: "Distributional & Civic Equity", description: "Differential effects across stakeholders, market entrants, and vulnerable groups" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "cs-ai-hci",
+      icon: "💻",
+      name: "Computer Science, AI & Human-Computer Interaction (HCI)",
+      discipline: "Computing, Machine Learning & Interactive Systems",
+      summary: "Systems & HCI 9-slot palette + 2 pre-primed objectives for architectural novelty, ablation rigor, compute trade-offs, and human-AI calibration.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Core Contribution", label: "Primary algorithmic, architectural, or interaction design breakthrough" },
+        { num: "2", hex: "#F19837", name: "Failure Modes & Risks", label: "Hallucinations, adversarial fragility, overreliance, and socio-technical trade-offs" },
+        { num: "3", hex: "#FF6666", name: "Hard Bounds & Safety", label: "Complexity lower bounds, threat models, privacy invariants, and critical constraints" },
+        { num: "4", hex: "#5FB236", name: "Benchmarks & User Outcomes", label: "Quantitative metrics, ablation deltas, latency/throughput, and user study findings" },
+        { num: "5", hex: "#2EA8E5", name: "Architecture & Formalism", label: "Model components, objective functions, data structures, and interaction abstractions" },
+        { num: "6", hex: "#9956BE", name: "Evaluation & Baselines", label: "Datasets, baseline configurations, hyperparameters, and user-study protocols" },
+        { num: "7", hex: "#E56EEE", name: "Scaling & Open Bottlenecks", label: "Out-of-distribution limits, deployment bottlenecks, and open research problems" },
+        { num: "8", hex: "#7E8386", name: "Prior Systems & Baselines", label: "Comparative systems, prior SOTA benchmarks, and design lineage" },
+        { num: "9", hex: "#FFFFFF", name: "Reproducibility Spec", label: "Exact loss terms, hardware budget, prompt/interface specs, and open-source artifacts" },
+      ],
+      profiles: [
+        {
+          id: "preset_cs_architecture",
+          name: "Algorithmic Novelty & Ablation Rigor",
+          enabled: true,
+          color: "#2EA8E5",
+          objective: "Separate genuine architectural or algorithmic gains from compute scaling, data leakage, or weak baseline tuning.",
+          contextBrief: "Scrutinizes technical attribution: which specific component drives the ablation delta, whether baselines received matched tuning and compute budgets, and how memory, latency, and tail-case behavior scale under realistic workloads.",
+          lensEntries: [
+            { name: "Component Attribution (Ablations)", description: "Evidence isolating which module or design choice produces the observed gain" },
+            { name: "Baseline Parity & Leakage Guards", description: "Fairness of baseline tuning, dataset contamination checks, and variance reporting" },
+            { name: "Systems Efficiency & Scaling", description: "Compute, memory, latency, and cost trade-offs as input size or traffic grows" },
+          ],
+        },
+        {
+          id: "preset_cs_hci",
+          name: "Human-Centered Interaction, Agency & Robustness",
+          enabled: true,
+          color: "#9956BE",
+          objective: "Evaluate how interactive systems shape user mental models, error recovery, calibrated trust, and real-world workflow fit.",
+          contextBrief: "Examines human-in-the-loop dynamics: how interface affordances communicate uncertainty, preserve user agency and inspectability, mitigate automation bias, and hold up outside short laboratory sessions.",
+          lensEntries: [
+            { name: "Mental Models & Inspectability", description: "How clearly users can inspect provenance, system state, and failure boundaries" },
+            { name: "Calibrated Reliance & Recovery", description: "Support for detecting system errors and recovering gracefully without workflow lock-in" },
+            { name: "Longitudinal Workflow Ecological Fit", description: "Evidence beyond novelty effects in realistic domain tasks" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "biomedical-clinical-evidence",
+      icon: "🩺",
+      name: "Biomedical & Clinical Evidence Synthesis",
+      discipline: "Medicine, Public Health & Translational Science",
+      summary: "PICO & GRADE-aligned 9-slot palette + 2 pre-primed objectives for primary clinical endpoints, mechanistic biomarkers, risk of bias, and safety.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Clinical Takeaway", label: "Practice-changing conclusion, guideline implication, or primary trial verdict" },
+        { num: "2", hex: "#F19837", name: "Adverse Events & Bias", label: "Toxicity signals, attrition, unblinding, confounding, and risk-of-bias flags" },
+        { num: "3", hex: "#FF6666", name: "Contraindications & Safety", label: "Severe adverse events, stopping rules, black-box warnings, and exclusion hazards" },
+        { num: "4", hex: "#5FB236", name: "Clinical Endpoints", label: "Primary/secondary efficacy outcomes, hazard/odds ratios, CIs, and NNT/NNH" },
+        { num: "5", hex: "#2EA8E5", name: "Mechanism & Biomarkers", label: "Pathophysiology, molecular target engagement, pharmacokinetics, and surrogates" },
+        { num: "6", hex: "#9956BE", name: "PICO & Trial Design", label: "Cohort inclusion criteria, randomization, dosing regimen, comparator, and follow-up" },
+        { num: "7", hex: "#E56EEE", name: "Translational & Follow-Up Gaps", label: "Long-term durability unknowns, underrepresented cohorts, and next-phase trial needs" },
+        { num: "8", hex: "#7E8386", name: "Prior Trials & Standard of Care", label: "Historical standard-of-care benchmarks, prior phase results, and systematic reviews" },
+        { num: "9", hex: "#FFFFFF", name: "Protocol & Dosing Threshold", label: "Exact assay cutoff, dosing schedule, staging criteria, or diagnostic threshold" },
+      ],
+      profiles: [
+        {
+          id: "preset_biomed_pico",
+          name: "PICO Efficacy & Clinical Magnitude",
+          enabled: true,
+          color: "#5FB236",
+          objective: "Evaluate clinical versus statistical significance across PICO elements, comparator fidelity, and prespecified subgroups.",
+          contextBrief: "Distinguishes surrogate shifts from patient-centered clinical benefit: whether comparator arms reflect current standard of care, whether absolute risk reductions and confidence intervals cross minimal clinically important differences, and whether subgroup claims are prespecified.",
+          lensEntries: [
+            { name: "Cohort & Comparator Fidelity", description: "Representativeness of enrolled patients and appropriateness of the control arm" },
+            { name: "Clinical Effect Magnitude", description: "Absolute risk difference, confidence interval precision, and patient-relevant endpoints" },
+            { name: "Subgroup & Biomarker Stratification", description: "Credibility of responder heterogeneity and target-engagement biomarkers" },
+          ],
+        },
+        {
+          id: "preset_biomed_safety",
+          name: "Risk of Bias, Safety & Translational Readiness",
+          enabled: true,
+          color: "#F19837",
+          objective: "Assess internal risk of bias (randomization, attrition, selective reporting), adverse-event profile, and real-world care feasibility.",
+          contextBrief: "Applies structured critical appraisal: completeness of follow-up, intention-to-treat vs. per-protocol divergence, grade 3+ or delayed adverse events, and practical monitoring requirements in routine clinical settings.",
+          lensEntries: [
+            { name: "Internal Risk of Bias", description: "Allocation concealment, blinding integrity, missing-data handling, and outcome switching" },
+            { name: "Safety & Tolerability Profile", description: "Adverse-event incidence, treatment discontinuation, and dose-limiting toxicities" },
+            { name: "Clinical Implementation Feasibility", description: "Diagnostic prerequisites, monitoring burden, and generalizability to routine care" },
+          ],
+        },
+      ],
+    },
+  ];
+
+  function getBuiltinDisciplinePacks() {
+    return BUILTIN_DISCIPLINE_PACKS.map((p) => {
+      const slots = p.slots.map((s) => ({
+        num: String(s.num),
+        id: `slot-${s.num}`,
+        enabled: true,
+        hex: validHex(s.hex, "#FFD400"),
+        name: s.name,
+        label: s.label,
+      }));
+      const profiles = p.profiles.map((pr) => ({
+        id: pr.id,
+        name: pr.name,
+        enabled: true,
+        archived: false,
+        color: validHex(pr.color, "#FFD400"),
+        objective: pr.objective,
+        contextBrief: pr.contextBrief,
+        lensEntries: pr.lensEntries.map((l) => ({ name: l.name, description: l.description })),
+        lenses: pr.lensEntries.map((l) => l.name),
+        sources: [],
+      }));
+      return {
+        id: p.id,
+        icon: p.icon,
+        name: p.name,
+        title: p.name,
+        discipline: p.discipline,
+        summary: p.summary,
+        slots,
+        taxonomy: {
+          source: "preset",
+          slots,
+        },
+        profiles,
+        objectives: profiles,
+      };
+    });
+  }
+
+  function getDisciplinePackById(packId) {
+    const id = String(packId || "").trim().toLowerCase();
+    return getBuiltinDisciplinePacks().find((p) => p.id === id) || null;
+  }
+
   // ── Exported API (Complete Spec §7 Contract) ──────────────────────────────
 
   return {
@@ -9181,6 +9702,14 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     SCHEMA_VERSION,
     ZOTERO_LOCAL_API_BASE,
     DEFAULT_SLOTS,
+    MURAL_THEMES,
+    ATELIER_THEME_IDS,
+    SWANSON_MILESTONE_APHORISMS,
+    BUILTIN_DISCIPLINE_PACKS,
+    getBuiltinDisciplinePacks,
+    getDisciplinePackById,
+    normalizeMuralThemeName,
+    getMuralTheme,
     ACADEMIC_STOPWORDS,
     EDGE_VISUAL_GRAMMAR,
     validHex,

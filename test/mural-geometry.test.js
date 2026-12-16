@@ -155,3 +155,30 @@ test("Living .base YAML, UTF-8 BOM CSV Matrix, Markdown Reports, and Standalone 
   assert.equal(html.includes("text-decoration"), false);
   assert.equal(html.includes("\u{1F338}"), false);
 });
+
+test("v1.1.0 Atelier Collector Mural Themes & 5 Built-In Discipline Packs render 0-overlap Panoramic Murals across Excalidraw, SVG & PDF 1.4", () => {
+  assert.deepEqual(Core.ATELIER_THEME_IDS, ["cyanotype", "parchment", "bauhaus", "synthwave"]);
+  assert.equal(Core.getBuiltinDisciplinePacks().length, 5);
+  assert.ok(Core.SWANSON_MILESTONE_APHORISMS.length >= 2);
+
+  const demo = Core.buildStarterDemoCorpus();
+  for (const theme of Core.ATELIER_THEME_IDS) {
+    const T = Core.getMuralTheme(theme);
+    assert.equal(T.theme, theme);
+    assert.equal(T.isAtelier, true);
+
+    const layout = Core.buildConstellationMuralLayout(demo, { theme, mode: "objective", dateISO: "2026-12-16" });
+    const check = Core.assertZeroMuralOverlaps(layout);
+    assert.equal(check.ok, true, `Mural theme=${theme} had ${check.overlapCount} overlaps`);
+
+    const exc = Core.renderConstellationMuralExcalidraw(layout);
+    assert.ok(exc.markdown.includes(`tpt_theme: "${theme}"`));
+
+    const svg = Core.renderConstellationMuralSVG(layout);
+    assert.ok(svg.svg.includes(T.canvasBg));
+    assert.equal(svg.svg.includes("\u{1F338}"), false);
+
+    const pdf = Core.renderConstellationMuralPDF(layout);
+    assert.ok(pdf.bytes instanceof Uint8Array && pdf.bytes.length > 4000);
+  }
+});

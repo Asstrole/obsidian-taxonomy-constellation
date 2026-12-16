@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 404" width="1120" height="404" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <rect x="0" y="0" width="1120" height="404" rx="14" fill="#0C111C" stroke="#28354E" stroke-width="1.5"/>
+
+  <!-- LEFT: UV Blacklight & 4 Invisible Lines -->
+  <g transform="translate(18, 18)">
+    <rect x="0" y="0" width="538" height="368" rx="10" fill="#090D16" stroke="#314161" stroke-width="1.3"/>
+    <rect x="0" y="0" width="538" height="38" rx="10" fill="#141D30"/>
+    <text x="16" y="24" fill="#F8FAFC" font-size="13" font-weight="700">Hold Shift: UV Blacklight (Routine Citations Dim to 5%)</text>
+    <rect x="424" y="8" width="102" height="22" rx="11" fill="#2A1B4E" stroke="#A855F7" stroke-width="1"/>
+    <text x="475" y="23" text-anchor="middle" fill="#E9D5FF" font-size="10.2" font-weight="700">UV ACTIVE</text>
+
+    <!-- Dimmed 5% direct citation background lines -->
+    <line x1="115" y1="115" x2="260" y2="96" stroke="#64748B" stroke-opacity="0.14" stroke-width="1.2"/>
+    <line x1="260" y1="96" x2="425" y2="120" stroke="#64748B" stroke-opacity="0.14" stroke-width="1.2"/>
+    <line x1="115" y1="115" x2="140" y2="235" stroke="#64748B" stroke-opacity="0.14" stroke-width="1.2"/>
+
+    <!-- 4 Glowing Invisible Lines -->
+    <!-- 1. Swanson A-B-C Gold Dashed Arc -->
+    <path d="M 118 115 Q 270 42 422 118" fill="none" stroke="#FFD400" stroke-width="2.6" stroke-dasharray="6 4"/>
+    <rect x="192" y="48" width="160" height="20" rx="10" fill="#292209" stroke="#FFD400" stroke-width="1"/>
+    <text x="272" y="62" text-anchor="middle" fill="#FEF08A" font-size="9.8" font-weight="700">Swanson A-B-C Bridge</text>
+
+    <!-- 2. Gap-to-Finding Magenta->Green Arrow -->
+    <path d="M 126 230 Q 62 184 96 132" fill="none" stroke="#E56EEE" stroke-width="2.4"/>
+    <rect x="16" y="174" width="146" height="20" rx="10" fill="#2B1433" stroke="#E56EEE" stroke-width="1"/>
+    <text x="89" y="188" text-anchor="middle" fill="#F5D0FE" font-size="9.8" font-weight="700">Slot 7 -&gt; Slot 4 Closure</text>
+
+    <!-- 3. Empirical Contradiction Orange Dashed -->
+    <path d="M 262 104 L 296 226" fill="none" stroke="#F19837" stroke-width="2.5" stroke-dasharray="5 3"/>
+    <rect x="206" y="154" width="150" height="20" rx="10" fill="#301C0D" stroke="#F19837" stroke-width="1"/>
+    <text x="281" y="168" text-anchor="middle" fill="#FED7AA" font-size="9.8" font-weight="700">Slot 4 Empirical Clash</text>
+
+    <!-- 4. Independent Convergence Emerald Solid -->
+    <path d="M 126 118 L 252 100" fill="none" stroke="#5FB236" stroke-width="2.4"/>
+
+    <!-- Multi-Ring Paper Nodes -->
+    <!-- Chen & Patel 2025 -->
+    <g transform="translate(115, 115)">
+      <circle cx="0" cy="0" r="21" fill="#152036" stroke="#5FB236" stroke-width="4.5" stroke-dasharray="80 60"/>
+      <circle cx="0" cy="0" r="21" fill="none" stroke="#2EA8E5" stroke-width="4.5" stroke-dasharray="45 100" stroke-dashoffset="-82"/>
+      <text x="0" y="4" text-anchor="middle" fill="#FFD400" font-size="12" font-weight="700">★</text>
+      <rect x="-54" y="25" width="108" height="15" rx="4" fill="#090D16"/>
+      <text x="0" y="36" text-anchor="middle" fill="#E2E8F0" font-size="10.2" font-weight="600">Chen &amp; Patel (2025)</text>
+    </g>
+
+    <!-- Singh & Wu 2021 -->
+    <g transform="translate(260, 98)">
+      <circle cx="0" cy="0" r="19" fill="#152036" stroke="#5FB236" stroke-width="4" stroke-dasharray="70 60"/>
+      <circle cx="0" cy="0" r="19" fill="none" stroke="#9956BE" stroke-width="4" stroke-dasharray="45 90" stroke-dashoffset="-72"/>
+      <text x="0" y="33" text-anchor="middle" fill="#E2E8F0" font-size="10.2" font-weight="600">Singh &amp; Wu (2021)</text>
+    </g>
+
+    <!-- Morales 2025 -->
+    <g transform="translate(426, 118)">
+      <circle cx="0" cy="0" r="20" fill="#152036" stroke="#5FB236" stroke-width="4" stroke-dasharray="65 65"/>
+      <circle cx="0" cy="0" r="20" fill="none" stroke="#9956BE" stroke-width="4" stroke-dasharray="50 80" stroke-dashoffset="-68"/>
+      <text x="0" y="35" text-anchor="middle" fill="#E2E8F0" font-size="10.2" font-weight="600">Morales et al. (2025)</text>
+    </g>
+
+    <!-- Lacroux 2022 -->
+    <g transform="translate(142, 238)">
+      <circle cx="0" cy="0" r="18" fill="#152036" stroke="#E56EEE" stroke-width="4" stroke-dasharray="68 50"/>
+      <circle cx="0" cy="0" r="18" fill="none" stroke="#5FB236" stroke-width="4" stroke-dasharray="40 80" stroke-dashoffset="-70"/>
+      <text x="0" y="33" text-anchor="middle" fill="#E2E8F0" font-size="10.2" font-weight="600">Lacroux (2022)</text>
+    </g>
+
+    <!-- Kozak & Fel 2024 -->
+    <g transform="translate(298, 232)">
+      <circle cx="0" cy="0" r="20" fill="#152036" stroke="#F19837" stroke-width="4" stroke-dasharray="60 70"/>
+      <circle cx="0" cy="0" r="20" fill="none" stroke="#5FB236" stroke-width="4" stroke-dasharray="55 75" stroke-dashoffset="-64"/>
+      <text x="0" y="35" text-anchor="middle" fill="#E2E8F0" font-size="10.2" font-weight="600">Kozak &amp; Fel (2024)</text>
+    </g>
+
+    <!-- Okafor 2026 Maverick -->
+    <g transform="translate(442, 234)">
+      <circle cx="0" cy="0" r="25" fill="none" stroke="#A855F7" stroke-width="1.8" stroke-dasharray="4 3"/>
+      <circle cx="0" cy="0" r="18" fill="#152036" stroke="#9956BE" stroke-width="4"/>
+      <text x="0" y="38" text-anchor="middle" fill="#D8B4FE" font-size="10.2" font-weight="700">Okafor (2026) · Maverick</text>
+    </g>
+
+    <!-- Bottom Legend inside Left Panel -->
+    <rect x="14" y="292" width="510" height="62" rx="8" fill="#101726" stroke="#26334D" stroke-width="1"/>
+    <circle cx="30" cy="312" r="4.5" fill="#FFD400"/><text x="40" y="316" fill="#CBD5E1" font-size="10.2">Swanson A-B-C Structural Hole</text>
+    <circle cx="276" cy="312" r="4.5" fill="#E56EEE"/><text x="286" y="316" fill="#CBD5E1" font-size="10.2">Gap-to-Finding Resolution (Temporal DAG)</text>
+    <circle cx="30" cy="336" r="4.5" fill="#F19837"/><text x="40" y="340" fill="#CBD5E1" font-size="10.2">Empirical / Cross-Silo Contradiction</text>
+    <circle cx="276" cy="336" r="4.5" fill="#5FB236"/><text x="286" y="340" fill="#CBD5E1" font-size="10.2">Author-Disjoint Convergence (N_eff &gt;= 2)</text>
+  </g>
+
+  <!-- RIGHT: Dual-Quote Provenance Drawer + Slot 6 Methods + Reviewer #2 -->
+  <g transform="translate(572, 18)">
+    <rect x="0" y="0" width="530" height="368" rx="10" fill="#121A2B" stroke="#314161" stroke-width="1.3"/>
+    <rect x="0" y="0" width="530" height="38" rx="10" fill="#1A243B"/>
+    <circle cx="18" cy="19" r="5" fill="#F19837"/>
+    <text x="30" y="24" fill="#F8FAFC" font-size="13" font-weight="700">Dual-Quote Provenance Drawer &amp; Slot 6 Methods Parity</text>
+
+    <!-- Quote Card A -->
+    <rect x="14" y="50" width="502" height="66" rx="7" fill="#172238" stroke="#334566" stroke-width="1"/>
+    <circle cx="28" cy="66" r="4.5" fill="#5FB236"/>
+    <text x="40" y="70" fill="#F8FAFC" font-size="11" font-weight="700">Singh &amp; Wu (2021) · Slot 4 Finding</text>
+    <text x="502" y="70" text-anchor="end" fill="#93C5FD" font-size="10">zotero://open-pdf/...?page=8</text>
+    <text x="28" y="90" fill="#E2E8F0" font-size="10.4">"Keyword feature highlights improved human decision accuracy by 11.4%</text>
+    <text x="28" y="105" fill="#E2E8F0" font-size="10.4">over unassisted baseline trials across structured screening vignettes."</text>
+
+    <!-- Quote Card B -->
+    <rect x="14" y="124" width="502" height="66" rx="7" fill="#172238" stroke="#F19837" stroke-width="1.1"/>
+    <circle cx="28" cy="140" r="4.5" fill="#5FB236"/>
+    <text x="40" y="144" fill="#F8FAFC" font-size="11" font-weight="700">Kozak &amp; Fel (2024) · Slot 4 Opposing Finding</text>
+    <text x="502" y="144" text-anchor="end" fill="#93C5FD" font-size="10">zotero://open-pdf/...?page=11</text>
+    <text x="28" y="164" fill="#E2E8F0" font-size="10.4">"Participants receiving fluent LLM rationales accepted erroneous AI outputs</text>
+    <text x="28" y="179" fill="#E2E8F0" font-size="10.4">29% more frequently than the no-rationale control condition."</text>
+
+    <!-- Slot 6 Methodological Contrast Box -->
+    <rect x="14" y="198" width="502" height="58" rx="7" fill="#1C1833" stroke="#9956BE" stroke-width="1.2"/>
+    <circle cx="28" cy="214" r="4.5" fill="#9956BE"/>
+    <text x="40" y="218" fill="#E9D5FF" font-size="10.8" font-weight="700">Slot 6 Methodological Comparison · Peer-Reviewer Guard #1</text>
+    <text x="28" y="236" fill="#CBD5E1" font-size="10.2">Singh (2021): Quantitative experiment (N=120, non-verbal keyword saliency)</text>
+    <text x="28" y="250" fill="#CBD5E1" font-size="10.2">Kozak (2024): Quantitative experiment (N=340, persuasive natural-language prose)</text>
+
+    <!-- Action Pills -->
+    <g transform="translate(14, 266)" font-size="10.2" font-weight="700">
+      <rect x="0" y="0" width="164" height="26" rx="6" fill="#1E3A5F" stroke="#60A5FA" stroke-width="1"/>
+      <text x="82" y="17" text-anchor="middle" fill="#DBEAFE">Insert Dialectical Pair</text>
+
+      <rect x="172" y="0" width="160" height="26" rx="6" fill="#1B283D" stroke="#475569" stroke-width="1"/>
+      <text x="252" y="17" text-anchor="middle" fill="#E2E8F0">Persist ^block Anchors</text>
+
+      <rect x="340" y="0" width="162" height="26" rx="6" fill="#1B283D" stroke="#475569" stroke-width="1"/>
+      <text x="421" y="17" text-anchor="middle" fill="#E2E8F0">Zotero dc:relation</text>
+    </g>
+
+    <!-- Deterministic Reviewer #2 Mini Bar -->
+    <rect x="14" y="302" width="502" height="52" rx="7" fill="#161F30" stroke="#F59E0B" stroke-width="1"/>
+    <text x="28" y="321" fill="#FDE68A" font-size="10.8" font-weight="700">Reviewer #2 Deterministic 6-Metric Stress Test (0 API Tokens)</text>
+    <text x="28" y="340" fill="#94A3B8" font-size="10.1">Checks: Methodological Monoculture (HHI) · Critique Starvation · Temporal Myopia · Open Slot 7</text>
+  </g>
+</svg>

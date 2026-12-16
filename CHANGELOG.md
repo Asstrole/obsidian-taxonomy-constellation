@@ -2,6 +2,21 @@
 
 All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidian-taxonomy-constellation`) are documented here.
 
+## 1.1.0 · 2026-12-16
+
+### Creative Craft, Atelier Panoramic Murals, Discipline Presets & Onboarding Pass
+- **4 Unlockable "Atelier" Collector Panoramic Mural Themes (`constellation-core.js` + `visual-book-core.js` `cmp -s` Parity):**
+  - Added 4 WCAG contrast-verified archival collector themes to the 5-Zone Panoramic Corpus Synthesis Mural layout and renderers (`.excalidraw.md`, `.svg`, and pure-JS PDF 1.4 `.pdf`), verified at `0` overlaps across `3..60` paper corpora: **📐 1890s Blueprint Cyanotype**, **📜 Illuminated Manuscript Parchment**, **🟥 Swiss Bauhaus Grid**, and **🌃 Obsidian Synthwave**.
+  - **Scholar Unlock Easter Egg (*Epoché!*):** Rapid 5× click on any **`✨`** sparkle button or pressing **`Alt+Shift+E`** triggers a 1.5s prismatic shimmer and permanently unlocks all 4 Atelier themes across the Researcher Suite (with a Settings show/hide toggle).
+- **5 Built-In Curated Discipline Methodology Presets (`📚 Presets`):**
+  - Added `ConstellationDisciplinePresetModal` accessible from the `ConstellationView` toolbar, Scope Picker, `? How to Read` guide, Settings Suite Strip, and Command Palette, shipping 5 zero-PII starter packs (*Experimental & Cognitive Psychology*, *Qualitative Phenomenology & Reflexive Thematic Analysis*, *Legal, Governance & Policy Analysis*, *Computer Science, AI & HCI*, and *Biomedical & Clinical Evidence Synthesis*) with selective **Full Pack**, **Objectives Only**, or **Taxonomy Only** import and automatic companion sync to `Taxonomy Note-Taker` and `Taxonomy PDF Triage`.
+- **First Swanson Bridge Milestone Shimmer & Pure-WebAudio Rhodes Focus Chime:**
+  - Discovering your first real-corpus Swanson A-B-C structural-hole bridge illuminates a 2-second golden constellation shimmer across `.tct-milestone-banner` with a quiet Don Swanson (1986) scholarly aphorism (dismissible & toggleable).
+  - Added an optional zero-file **Pure-WebAudio Studio Focus Chime** synthesizing a warm 2-note Rhodes pentatonic chord (`C5+G5 -> E5+A5`, muted by default, with `▶ Preview Chime` in Settings) when optional AI synthesis completes.
+- **In-App 60-Second Live Playground (`🧪`), Unified Suite Health Strip & Zotero Collection Variable Fix:**
+  - Upgraded the Settings Suite Health Strip (`Bridge · Note-Taker · PDF Triage · Constellation`) with shared BYOK / Local Ollama provider summary, 1-click **`🔄 Sync Palette Across Suite`**, and **`🧪 Try 60-Second Live Playground`** (`_Taxonomy_Playground/60-Second Researcher Suite Playground.md`).
+  - Fixed `zotItems` variable passing in `loadScopeIntoView` (`zotero-collection` scope) and added `docs/suite-architecture-onboarding.svg`, `docs/atelier-themes-gallery.svg`, and `docs/uv-blacklight-provenance.svg` to `README.md`.
+
 ## 1.0.1 — 2026-12-16
 
 ### Real-World Vault Hardening & Performance Patch

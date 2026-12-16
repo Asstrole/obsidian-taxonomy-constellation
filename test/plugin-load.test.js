@@ -119,6 +119,7 @@ function buildMockObsidian() {
     addDropdown(f) { f({ addOption() { return this; }, setValue() { return this; }, onChange() { return this; } }); return this; }
     addText(f) { f({ setValue() { return this; }, onChange() { return this; } }); return this; }
     addSlider(f) { f({ setLimits() { return this; }, setValue() { return this; }, setDynamicTooltip() { return this; }, onChange() { return this; } }); return this; }
+    addButton(f) { f({ setButtonText() { return this; }, setCta() { return this; }, onClick() { return this; } }); return this; }
   }
   class Notice { constructor(m) { log.notices.push(m); } hide() {} }
 
@@ -224,7 +225,8 @@ for (const rel of ["../src/main.js", "../main.js"]) {
       Module._load = origLoad;
     }
 
-    const plugin = new PluginClass(env.app, { id: "taxonomy-constellation", version: "1.0.0" });
+    delete globalThis.__ASSTROLE_ATELIER_UNLOCKED__;
+    const plugin = new PluginClass(env.app, { id: "taxonomy-constellation", version: "1.1.0" });
     await plugin.onload();
 
     // 1. Registrations
@@ -333,6 +335,36 @@ for (const rel of ["../src/main.js", "../main.js"]) {
 
     const htmlPath = await plugin.exportStandaloneAdvisorBrief(view.state);
     assert.ok(env.log.created[htmlPath].startsWith("<!DOCTYPE html>"));
+
+    // 8b. v1.1.0: Atelier Collector Mural Themes, 5 Discipline Presets, Swanson Milestone & Live Playground
+    assert.ok(env.log.commands["constellation-live-playground"]);
+    assert.ok(env.log.commands["constellation-browse-discipline-presets"]);
+    assert.ok(env.log.commands["constellation-unlock-atelier-epoche"]);
+    assert.equal(plugin.getMuralThemeOptions().length, 3, "Atelier themes locked by default");
+    for (let i = 0; i < 4; i++) assert.equal(plugin.recordSparkleClick(), false);
+    assert.equal(plugin.recordSparkleClick(), true, "5th rapid sparkle click unlocks Atelier Mural Themes");
+    await plugin.unlockAtelierThemes({ silent: true });
+    assert.equal(plugin.getMuralThemeOptions().length, 7, "All 4 Atelier themes available once unlocked");
+    env.log.tab.display();
+
+    const cyanSvgPath = await plugin.exportPanoramicMural(view.state, "svg", "cyanotype");
+    assert.ok(env.files.get(cyanSvgPath)._content.includes("#0A2948"), "Cyanotype Mural renders Prussian-blue drafting canvas");
+
+    plugin.openDisciplinePresetsModal().close();
+    const pack = await plugin.applyDisciplinePack("qualitative-phenomenology-rta", "both");
+    assert.equal(pack.title, "Qualitative Phenomenology & Reflexive Thematic Analysis");
+    assert.equal(pack.slots.length, 9);
+    assert.equal(pack.objectives.length, 2);
+    assert.ok(env.triageMock.settings.researchProfiles.some((p) => p.id === pack.objectives[0].id));
+
+    const swansonMsg1 = await plugin.checkAndRecordSwansonMilestone();
+    assert.ok(typeof swansonMsg1 === "string" && swansonMsg1.length > 20, "First Swanson discovery returns scholarly aphorism");
+    const swansonMsg2 = await plugin.checkAndRecordSwansonMilestone();
+    assert.equal(swansonMsg2, null, "Swanson milestone fires only once");
+
+    const playPath = await plugin.launchLivePlayground();
+    assert.equal(playPath, "_Taxonomy_Playground/60-Second Researcher Suite Playground.md");
+    assert.ok(env.log.created[playPath].includes("60-Second Researcher Suite Playground"));
 
     // 9. Cleanly closes listeners on onClose
     await view.onClose();

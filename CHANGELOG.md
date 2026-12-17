@@ -2,6 +2,13 @@
 
 All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidian-taxonomy-constellation`) are documented here.
 
+## 1.2.0 · 2026-12-17
+
+### Researcher Suite Command Center Integration & Suite Registry
+- **Track A Arming (`enabledInConstellation`):** `resolveActiveProfiles()` now honors per-objective `enabledInConstellation !== false` flags managed inside the **Researcher Suite Command Center** (`Taxonomy PDF Triage 1.13.0+`), allowing individual Research Objectives to be armed for Track A or bracketed for Epoché without archiving or disabling them in Batch Triage.
+- **Live Command Center Sync & 1-Click Toolbar Launcher:** Added a **`🎛️ Command Center`** button in `ConstellationView`'s top toolbar (and Command Palette shortcut `constellation-open-command-center`) to open the Command Center tab directly, plus a passive live listener so objective/palette updates refresh open Constellation views immediately.
+- **Extensible Suite Registry (`window.__researcherSuiteRegistry`):** Registers `taxonomy-constellation` (Layer 3) on load (and unregisters cleanly on `onunload()`) with `getHealth`, `getPalette`, `applyPalette`, and `getActions`, enabling atomic cross-suite palette broadcasts and drift monitoring from the Command Center.
+
 ## 1.1.0 · 2026-12-16
 
 ### Creative Craft, Atelier Panoramic Murals, Discipline Presets & Onboarding Pass

@@ -1,4 +1,4 @@
-# Taxonomy Constellation for Obsidian (`v1.1.0`)
+# Taxonomy Constellation for Obsidian (`v1.2.0`)
 
 **Layer 3 of the Asstrole Researcher Suite**: a local-first, verbatim-grounded **cross-corpus epistemic synthesis and blind-spot discovery engine** for Obsidian (`Desktop + Mobile`, `isDesktopOnly: false`), powered by a zero-dependency pure-JavaScript core (`src/core/constellation-core.js`) shared with canonical `visual-book-core.js`.
 
@@ -18,7 +18,15 @@ Because the Researcher Suite codes passages across a **9-slot semantic taxonomy*
 
 ---
 
-## What's New in `v1.1.0` (Creative Craft, Atelier Murals & Zero-Friction Onboarding)
+## What's New in `v1.2.0` (Researcher Suite Command Center Integration)
+
+- **🎛️ 1-Click Command Center Launcher & Live Sync:** Click **`🎛️ Command Center`** in the Constellation top toolbar (or run `constellation-open-command-center`) to jump directly into the **Researcher Suite Command Center** (`Taxonomy PDF Triage 1.13.0+`), with live refresh whenever objectives or palettes change.
+- **🎯 Per-Objective Track A Arming (`enabledInConstellation`):** `resolveActiveProfiles()` honors per-objective Track A vs. Epoché toggles set in the Command Center without archiving or disabling objectives in Batch Triage.
+- **🛰️ Extensible Suite Registry (`window.__researcherSuiteRegistry`):** Automatically registers Constellation (Layer 3) on load and unregisters on unload for unified Suite Cockpit visibility and atomic palette broadcasts.
+
+---
+
+## Highlights From `v1.1.0` (Creative Craft, Atelier Murals & Zero-Friction Onboarding)
 
 - **🎨 4 Unlockable "Atelier" Panoramic Mural Themes:** Press **`Alt+Shift+E`** (*Epoché!*) or rapid-click any **`✨`** sparkle button 5 times (in the Constellation header or Settings) to trigger a 1.5s prismatic shimmer and unlock 4 museum-grade collector themes across 5-Zone Panoramic Murals (`.excalidraw.md`, `.svg`, and PDF 1.4 `.pdf`):
   1. **📐 1890s Blueprint Cyanotype:** Prussian-blue drafting paper (`#0A2948`), architectural hairlines, corner drafting ticks, and crisp chalk-white ink.

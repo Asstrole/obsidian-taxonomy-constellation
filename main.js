@@ -16613,6 +16613,16 @@ class ConstellationView extends ItemView {
   async onOpen() {
     this.buildShell();
     this.bindKeyboardUV();
+    const tpt = this.app?.plugins?.plugins?.["taxonomy-pdf-triage"];
+    if (tpt && typeof tpt.onCommandCenterChange === "function") {
+      this._unsubCommandCenter = tpt.onCommandCenterChange(() => {
+        this.state.activeProfiles = this.plugin.resolveActiveProfiles();
+        if (this.state.corpus) {
+          this.state.corpus.taxonomy = this.plugin.resolveActiveTaxonomy();
+          this.renderAll();
+        }
+      });
+    }
     if (!this.state.corpus) {
       // Load 60-second in-memory demo automatically on virgin open so first-time users see an active constellation immediately
       this.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: false });
@@ -16622,6 +16632,10 @@ class ConstellationView extends ItemView {
   }
 
   async onClose() {
+    if (typeof this._unsubCommandCenter === "function") {
+      this._unsubCommandCenter();
+      this._unsubCommandCenter = null;
+    }
     const win = this.containerEl?.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
     if (win) {
       if (this._onKeyDown) win.removeEventListener("keydown", this._onKeyDown);
@@ -16700,6 +16714,12 @@ class ConstellationView extends ItemView {
     });
 
     const rightGrp = header.createDiv({ cls: "tct-header-group" });
+    const ccBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "🎛️ Command Center" });
+    setObsTip(ccBtn, "Open the Researcher Suite Command Center to arm Track A Research Objectives, switch Study Packs, or sync palettes");
+    ccBtn.addEventListener("click", () => {
+      this.plugin.openCommandCenter("objectives");
+    });
+
     const sparkleBtn = rightGrp.createEl("button", { cls: "tct-btn tct-btn-sm", text: "✨" });
     setObsTip(sparkleBtn, "Constellation Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)");
     sparkleBtn.addEventListener("click", () => {
@@ -18056,6 +18076,13 @@ class TaxonomyConstellationPlugin extends Plugin {
     this.registerView(VIEW_TYPE_CONSTELLATION, (leaf) => new ConstellationView(leaf, this));
     this.addRibbonIcon("sparkles", "Open Taxonomy Constellation", () => this.activateView());
     this.addSettingTab(new TaxonomyConstellationSettingTab(this.app, this));
+    this.registerWithSuiteRegistry();
+
+    this.addCommand({
+      id: "constellation-open-command-center",
+      name: "🎛️ Open Researcher Suite Command Center",
+      callback: () => this.openCommandCenter("objectives"),
+    });
 
     this.addCommand({
       id: "open-constellation",
@@ -18154,6 +18181,90 @@ class TaxonomyConstellationPlugin extends Plugin {
     );
   }
 
+  onunload() {
+    this.unregisterFromSuiteRegistry();
+  }
+
+  getSuiteRegistry() {
+    const host = typeof window !== "undefined" ? window : globalThis;
+    if (!host) return null;
+    if (!host.__researcherSuiteRegistry || typeof host.__researcherSuiteRegistry.registerPlugin !== "function") {
+      const plugins = new Map();
+      const listeners = new Set();
+      const notify = (ev, detail) => {
+        for (const fn of [...listeners]) {
+          try { fn(ev, detail); } catch (_) {}
+        }
+      };
+      host.__researcherSuiteRegistry = {
+        version: "1.0",
+        registerPlugin(desc) {
+          if (!desc || !desc.id) return null;
+          const entry = Object.assign({ layer: 99, version: "", registeredAt: new Date().toISOString() }, desc);
+          plugins.set(String(desc.id), entry);
+          notify("register", entry);
+          return entry;
+        },
+        unregisterPlugin(id) {
+          const ok = plugins.delete(String(id || ""));
+          if (ok) notify("unregister", { id });
+          return ok;
+        },
+        getPlugin(id) { return plugins.get(String(id || "")) || null; },
+        listPlugins() { return [...plugins.values()].sort((a, b) => (a.layer || 99) - (b.layer || 99) || String(a.name || "").localeCompare(String(b.name || ""))); },
+        subscribe(fn) {
+          if (typeof fn !== "function") return () => {};
+          listeners.add(fn);
+          return () => listeners.delete(fn);
+        },
+      };
+    }
+    return host.__researcherSuiteRegistry;
+  }
+
+  registerWithSuiteRegistry() {
+    const reg = this.getSuiteRegistry();
+    if (!reg) return;
+    try {
+      reg.registerPlugin({
+        id: "taxonomy-constellation",
+        name: "Taxonomy Constellation",
+        layer: 3,
+        version: this.manifest?.version || "1.2.0",
+        getHealth: () => this.getSuiteHealthStatus(),
+        getPalette: () => this.resolveActiveTaxonomy(),
+        applyPalette: async (slots) => {
+          await this.refreshCompanionPalette({ slots });
+        },
+        getActions: () => [
+          {
+            label: "🌌 Open Constellation",
+            tooltip: "Open Taxonomy Constellation cross-corpus synthesis view",
+            run: () => this.activateView(),
+          },
+        ],
+      });
+    } catch (_) {}
+  }
+
+  unregisterFromSuiteRegistry() {
+    const reg = this.getSuiteRegistry();
+    if (!reg) return;
+    try {
+      reg.unregisterPlugin("taxonomy-constellation");
+    } catch (_) {}
+  }
+
+  async openCommandCenter(tab = "objectives") {
+    const plugins = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
+    const tpt = plugins["taxonomy-pdf-triage"];
+    if (tpt && typeof tpt.activateCommandCenterView === "function") {
+      return await tpt.activateCommandCenterView(tab);
+    }
+    new Notice("Install or update Taxonomy PDF Triage (v1.13.0+) to open the Researcher Suite Command Center.");
+    return null;
+  }
+
   async saveSettings() {
     await this.saveData(this.settings);
   }
@@ -18193,12 +18304,14 @@ class TaxonomyConstellationPlugin extends Plugin {
     const tpt = plugins["taxonomy-pdf-triage"];
     const inherited = (tpt && tpt.settings && Array.isArray(tpt.settings.researchProfiles)) ? tpt.settings.researchProfiles : [];
     const own = Array.isArray(this.settings.researchProfiles) ? this.settings.researchProfiles : [];
-    const combined = [...own, ...inherited];
+    const combined = [...inherited, ...own];
     const seen = new Set();
     return combined.filter((p) => {
       if (!p || !p.id || seen.has(p.id)) return false;
       seen.add(p.id);
-      return p.enabled !== false && !p.archived;
+      if (p.archived || p.enabled === false) return false;
+      if (p.enabledInConstellation === false) return false;
+      return true;
     });
   }
 
@@ -18945,21 +19058,32 @@ class TaxonomyConstellationPlugin extends Plugin {
   }
 
   async refreshCompanionPalette(payload = null) {
-    if (payload && Array.isArray(payload.slots) && payload.slots.length) {
-      this.settings.customSlots = payload.slots.map((s, idx) => ({
-        num: String(s.num || idx + 1),
-        hex: Core.validHex(s.hex, "#FFD400"),
-        name: String(s.name || `Slot ${idx + 1}`),
-        label: String(s.label || ""),
-        enabled: s.enabled !== false,
-      }));
-      await this.saveSettings();
+    if (payload && payload.slots) {
+      const slotList = Array.isArray(payload.slots)
+        ? payload.slots
+        : Object.keys(payload.slots)
+            .filter((k) => /^[1-9]$/.test(k))
+            .sort((a, b) => Number(a) - Number(b))
+            .map((k) => Object.assign({ num: k }, payload.slots[k]));
+      if (slotList.length) {
+        this.settings.customSlots = slotList.map((s, idx) => ({
+          num: String(s.num || idx + 1),
+          hex: Core.validHex(s.hex, "#FFD400"),
+          name: String(s.name || `Slot ${idx + 1}`),
+          label: String(s.label || ""),
+          enabled: s.enabled !== false,
+        }));
+        await this.saveSettings();
+      }
     }
     const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE_CONSTELLATION) || [];
     for (const leaf of leaves) {
-      if (leaf && leaf.view && leaf.view.state && leaf.view.state.corpus) {
-        leaf.view.state.corpus.taxonomy = this.resolveActiveTaxonomy();
-        if (typeof leaf.view.renderAll === "function") leaf.view.renderAll();
+      if (leaf && leaf.view && leaf.view.state) {
+        leaf.view.state.activeProfiles = this.resolveActiveProfiles();
+        if (leaf.view.state.corpus) {
+          leaf.view.state.corpus.taxonomy = this.resolveActiveTaxonomy();
+          if (typeof leaf.view.renderAll === "function") leaf.view.renderAll();
+        }
       }
     }
     return true;

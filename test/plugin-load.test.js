@@ -366,7 +366,28 @@ for (const rel of ["../src/main.js", "../main.js"]) {
     assert.equal(playPath, "_Taxonomy_Playground/60-Second Researcher Suite Playground.md");
     assert.ok(env.log.created[playPath].includes("60-Second Researcher Suite Playground"));
 
-    // 9. Cleanly closes listeners on onClose
+    // 8c. v1.2.0: Command Center Track A arming, __researcherSuiteRegistry & Command Center launcher
+    assert.ok(env.log.commands["constellation-open-command-center"], "Command Center command registered");
+    assert.ok(global.window.__researcherSuiteRegistry?.getPlugin("taxonomy-constellation"), "Constellation registered in __researcherSuiteRegistry");
+    env.triageMock.settings.researchProfiles.push({
+      id: "prof_epoche_bracketed",
+      name: "Bracketed Objective",
+      enabled: true,
+      enabledInConstellation: false,
+      archived: false,
+      color: "#F19837",
+      lenses: ["Hidden"],
+    });
+    const trackAProfiles = plugin.resolveActiveProfiles();
+    assert.ok(!trackAProfiles.some((p) => p.id === "prof_epoche_bracketed"), "enabledInConstellation: false must be excluded from Track A");
+    let ccActivatedTab = null;
+    env.triageMock.activateCommandCenterView = async (tab) => { ccActivatedTab = tab; };
+    await plugin.openCommandCenter("objectives");
+    assert.equal(ccActivatedTab, "objectives");
+
+    // 9. Cleanly closes listeners on onClose and unregisters from __researcherSuiteRegistry on onunload
     await view.onClose();
+    plugin.onunload();
+    assert.equal(global.window.__researcherSuiteRegistry.getPlugin("taxonomy-constellation"), null);
   });
 }

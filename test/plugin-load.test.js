@@ -385,6 +385,18 @@ for (const rel of ["../src/main.js", "../main.js"]) {
     await plugin.openCommandCenter("objectives");
     assert.equal(ccActivatedTab, "objectives");
 
+    // 8d. v1.3.0: Registry exposes read-only getEgoNeighbors & focusPaper for Research Radar
+    assert.equal(typeof global.window.__researcherSuiteRegistry.getEgoNeighbors, "function");
+    assert.equal(typeof global.window.__researcherSuiteRegistry.focusPaper, "function");
+    const firstSource = view.state?.corpus?.sources?.[0];
+    assert.ok(firstSource, "Loaded corpus has sources");
+    const egoFromReg = global.window.__researcherSuiteRegistry.getEgoNeighbors(firstSource.notePath || firstSource.citekey || firstSource.sourceId, { includeDemo: true });
+    assert.ok(Array.isArray(egoFromReg), "getEgoNeighbors returns an array");
+    const focusedOk = view.focusSource(firstSource.sourceId);
+    assert.equal(focusedOk, true, "ConstellationView.focusSource selects and centers node");
+    assert.equal(view.state.selectedSourceId, firstSource.sourceId);
+    assert.equal(view.state.drawerMode, "node");
+
     // 9. Cleanly closes listeners on onClose and unregisters from __researcherSuiteRegistry on onunload
     await view.onClose();
     plugin.onunload();

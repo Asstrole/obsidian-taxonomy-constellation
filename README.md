@@ -1,4 +1,4 @@
-# Taxonomy Constellation for Obsidian (`v1.2.0`)
+# Taxonomy Constellation for Obsidian (`v1.3.0`)
 
 **Layer 3 of the Asstrole Researcher Suite**: a local-first, verbatim-grounded **cross-corpus epistemic synthesis and blind-spot discovery engine** for Obsidian (`Desktop + Mobile`, `isDesktopOnly: false`), powered by a zero-dependency pure-JavaScript core (`src/core/constellation-core.js`) shared with canonical `visual-book-core.js`.
 
@@ -17,6 +17,11 @@ Because the Researcher Suite codes passages across a **9-slot semantic taxonomy*
 ![Epistemic Taxonomy Graphs vs. Flat Cosine Embeddings & Dual-Track Workflow](docs/dual-track-workflow.svg)
 
 ---
+
+## What's New in `v1.3.0` (Live `📡 Research Radar` Registry Bridge)
+
+- **📡 Read-Only `getEgoNeighbors(keyOrPath)` API on `window.__researcherSuiteRegistry`:** Streams cached Swanson Bridges, Dialectical Clashes, Gap → Finding arcs, Method Twins, and paired verbatim Dual-Quotes directly into `Taxonomy PDF Triage 1.18.0`'s right-sidebar **`📡 Research Radar`** Mini Ego-Constellation SVG.
+- **🌌 `focusPaper(keyOrPath)` & `ConstellationView.focusSource(sourceId)`:** Clicking **`🌌 Expand`** in Research Radar opens Taxonomy Constellation centered directly on that exact paper node with its Provenance Drawer open.
 
 ## What's New in `v1.2.0` (Researcher Suite Command Center Integration)
 

@@ -1108,7 +1108,24 @@ class ConstellationView extends ItemView {
     this.state.yearMax = maxY;
 
     this.state.layout = Core.computeConstellationLayout(corpus, this.state.offlineGraph, { width: 920, height: 580 });
+    const bundleIsDemo = Boolean(isDemo || corpus?.isDemo);
+    if (!bundleIsDemo || !this.plugin._lastConstellationBundle || this.plugin._lastConstellationBundle.isDemo) {
+      this.plugin._lastConstellationBundle = {
+        corpus,
+        offlineGraph: this.state.offlineGraph,
+        isDemo: bundleIsDemo,
+        updatedAt: new Date().toISOString(),
+      };
+    }
     this.renderAll();
+    if (!bundleIsDemo) {
+      try {
+        const tpt = this.app?.plugins?.plugins?.["taxonomy-pdf-triage"];
+        if (tpt && typeof tpt.notifyCommandCenterChanged === "function") {
+          tpt.notifyCommandCenterChanged("constellation-updated");
+        }
+      } catch (_) {}
+    }
     if (!isDemo && (this.state.offlineGraph?.swansonBridges || []).length > 0) {
       this.plugin.checkAndRecordSwansonMilestone().then((aphorism) => {
         if (aphorism) this.triggerMilestoneBannerShimmer(aphorism);
@@ -1157,6 +1174,26 @@ class ConstellationView extends ItemView {
     this.updateUvUi();
     this.drawCanvas();
     this.renderDrawer();
+  }
+
+  focusSource(sourceId) {
+    if (!sourceId || !this.state.corpus || !this.state.layout) return false;
+    const src = (this.state.corpus.sources || []).find((s) => s && s.sourceId === sourceId);
+    if (!src) return false;
+    this.state.selectedSourceId = src.sourceId;
+    this.state.selectedEdgeId = null;
+    this.state.drawerMode = "node";
+    const node = (this.state.layout.nodes || []).find((n) => n && n.sourceId === src.sourceId);
+    if (node) {
+      this.state.zoom = Math.max(1.15, Math.min(2.2, this.state.zoom || 1.25));
+      const m = this.getCanvasMetrics();
+      const layout = this.state.layout || { width: 920, height: 580 };
+      this.state.panX = Math.round((layout.width / 2 - node.x) * m.scale);
+      this.state.panY = Math.round((layout.height / 2 - node.y) * m.scale);
+    }
+    this.drawCanvas();
+    this.renderDrawer();
+    return true;
   }
 
   renderSlotChips() {
@@ -2436,25 +2473,253 @@ class TaxonomyConstellationPlugin extends Plugin {
           listeners.add(fn);
           return () => listeners.delete(fn);
         },
+        getEgoNeighbors(keyOrPath, opts = {}) {
+          for (const p of host.__researcherSuiteRegistry.listPlugins()) {
+            if (p && typeof p.getEgoNeighbors === "function") {
+              try {
+                const res = p.getEgoNeighbors(keyOrPath, opts);
+                if (Array.isArray(res) && res.length) return res;
+              } catch (_) {}
+            }
+          }
+          return [];
+        },
+        focusPaper(keyOrPath, opts = {}) {
+          for (const p of host.__researcherSuiteRegistry.listPlugins()) {
+            if (p && typeof p.focusPaper === "function") {
+              try {
+                return p.focusPaper(keyOrPath, opts);
+              } catch (_) {}
+            }
+          }
+          return false;
+        },
       };
     }
-    return host.__researcherSuiteRegistry;
+    const existing = host.__researcherSuiteRegistry;
+    if (typeof existing.getEgoNeighbors !== "function") {
+      existing.getEgoNeighbors = (keyOrPath, opts = {}) => {
+        const list = typeof existing.listPlugins === "function" ? existing.listPlugins() : [];
+        for (const p of list) {
+          if (p && typeof p.getEgoNeighbors === "function") {
+            try {
+              const res = p.getEgoNeighbors(keyOrPath, opts);
+              if (Array.isArray(res) && res.length) return res;
+            } catch (_) {}
+          }
+        }
+        return [];
+      };
+    }
+    if (typeof existing.focusPaper !== "function") {
+      existing.focusPaper = (keyOrPath, opts = {}) => {
+        const list = typeof existing.listPlugins === "function" ? existing.listPlugins() : [];
+        for (const p of list) {
+          if (p && typeof p.focusPaper === "function") {
+            try {
+              return p.focusPaper(keyOrPath, opts);
+            } catch (_) {}
+          }
+        }
+        return false;
+      };
+    }
+    return existing;
+  }
+
+  getCachedConstellationBundle({ includeDemo = false } = {}) {
+    try {
+      const leaves = this.app?.workspace?.getLeavesOfType?.(VIEW_TYPE_CONSTELLATION) || [];
+      for (const leaf of leaves) {
+        const st = leaf?.view?.state;
+        if (st && st.corpus && st.offlineGraph) {
+          const isDemo = Boolean(st.corpus.isDemo);
+          if (!isDemo || includeDemo) {
+            return { corpus: st.corpus, offlineGraph: st.offlineGraph, isDemo, view: leaf.view };
+          }
+        }
+      }
+    } catch (_) {}
+    if (this._lastConstellationBundle && this._lastConstellationBundle.corpus && this._lastConstellationBundle.offlineGraph) {
+      if (!this._lastConstellationBundle.isDemo || includeDemo) {
+        return this._lastConstellationBundle;
+      }
+    }
+    return null;
+  }
+
+  matchSourceInCorpus(corpus, keyOrPath) {
+    if (!corpus || !Array.isArray(corpus.sources) || !keyOrPath) return null;
+    const rawTokens = new Set();
+    const addTok = (val) => {
+      const s = String(val || "").trim().toLowerCase();
+      if (!s) return;
+      rawTokens.add(s);
+      const noAt = s.replace(/^@+/, "");
+      if (noAt) rawTokens.add(noAt);
+      const noExt = noAt.replace(/\.md$/i, "").replace(/\.pdf$/i, "");
+      if (noExt) rawTokens.add(noExt);
+      if (noExt.includes("/")) {
+        const base = noExt.slice(noExt.lastIndexOf("/") + 1);
+        if (base) rawTokens.add(base);
+      }
+    };
+    if (typeof keyOrPath === "string") {
+      addTok(keyOrPath);
+    } else if (typeof keyOrPath === "object") {
+      addTok(keyOrPath.sourceId);
+      addTok(keyOrPath.path);
+      addTok(keyOrPath.notePath);
+      addTok(keyOrPath.citekey);
+      addTok(keyOrPath.key);
+      addTok(keyOrPath.itemKey);
+      addTok(keyOrPath.zoteroItemKey);
+      addTok(keyOrPath.title);
+    }
+    if (!rawTokens.size) return null;
+
+    for (const s of corpus.sources) {
+      if (!s) continue;
+      const cands = [
+        s.sourceId,
+        s.notePath,
+        s.citekey,
+        s.zoteroItemKey,
+        s.displayAuthorYear,
+        s.title,
+      ];
+      for (const c of cands) {
+        if (!c) continue;
+        const low = String(c).trim().toLowerCase();
+        const noAt = low.replace(/^@+/, "");
+        const noExt = noAt.replace(/\.md$/i, "").replace(/\.pdf$/i, "");
+        const base = noExt.includes("/") ? noExt.slice(noExt.lastIndexOf("/") + 1) : noExt;
+        if (rawTokens.has(low) || rawTokens.has(noAt) || rawTokens.has(noExt) || (base && rawTokens.has(base))) {
+          return s;
+        }
+      }
+    }
+    return null;
+  }
+
+  getEgoNeighbors(keyOrPath, { limit = 5, includeDemo = false } = {}) {
+    const bundle = this.getCachedConstellationBundle({ includeDemo });
+    if (!bundle || !bundle.corpus || !bundle.offlineGraph) return [];
+    const matched = this.matchSourceInCorpus(bundle.corpus, keyOrPath);
+    if (!matched) return [];
+
+    const srcById = new Map((bundle.corpus.sources || []).map((s) => [s.sourceId, s]));
+    const atomById = new Map((bundle.corpus.atoms || []).map((a) => [a.atomId, a]));
+    const priorityByKind = {
+      contradicts: 6,
+      friction: 5,
+      "swanson-abc": 5,
+      "gap-resolved": 4,
+      "gap-partial": 4,
+      converges: 3,
+      "direct-citation": 2,
+    };
+    const labelByKind = {
+      contradicts: "Dialectical Clash",
+      friction: "Dialectical Clash",
+      "swanson-abc": "Swanson Bridge",
+      "gap-resolved": "Gap → Finding",
+      "gap-partial": "Gap → Finding",
+      converges: "Method Twin",
+      "direct-citation": "Citation Link",
+    };
+
+    const byOther = new Map();
+    for (const e of bundle.offlineGraph.discoveryEdges || []) {
+      if (!e || (e.sourceA !== matched.sourceId && e.sourceB !== matched.sourceId)) continue;
+      const aIsSelf = e.sourceA === matched.sourceId;
+      const otherId = aIsSelf ? e.sourceB : e.sourceA;
+      if (!otherId || otherId === matched.sourceId) continue;
+      const otherSrc = srcById.get(otherId);
+      if (!otherSrc) continue;
+
+      const aidSelf = aIsSelf ? e.atomIdA || e.atomA : e.atomIdB || e.atomB;
+      const aidOther = aIsSelf ? e.atomIdB || e.atomB : e.atomIdA || e.atomA;
+      const atomSelf = aidSelf ? atomById.get(aidSelf) : null;
+      const atomOther = aidOther ? atomById.get(aidOther) : null;
+      const kind = String(e.kind || "converges");
+      const prio = priorityByKind[kind] || 1;
+      const score = Number(e.score) || 0;
+
+      const candidate = {
+        id: otherSrc.sourceId,
+        key: otherSrc.citekey || otherSrc.notePath || otherSrc.sourceId,
+        itemKey: String(otherSrc.zoteroItemKey || "").trim(),
+        path: String(otherSrc.notePath || "").trim(),
+        citekey: String(otherSrc.citekey || "").replace(/^@+/, "").trim(),
+        title: String(otherSrc.title || otherSrc.displayAuthorYear || otherSrc.sourceId).trim(),
+        kind,
+        edgeType: labelByKind[kind] || "Constellation Link",
+        score,
+        quoteActive: String((atomSelf && atomSelf.verbatimQuote) || e.summary || "").trim(),
+        quoteNeighbor: String((atomOther && atomOther.verbatimQuote) || e.summary || "").trim(),
+        pageActive: String((atomSelf && atomSelf.pageLabel) || "").trim(),
+        pageNeighbor: String((atomOther && atomOther.pageLabel) || "").trim(),
+        summary: String(e.summary || e.title || "").trim(),
+        pivot: String(e.pivotB || "").trim(),
+        _prio: prio,
+      };
+      const prev = byOther.get(otherId);
+      if (!prev || candidate._prio > prev._prio || (candidate._prio === prev._prio && candidate.score > prev.score)) {
+        byOther.set(otherId, candidate);
+      }
+    }
+
+    const cap = Math.max(1, Math.min(10, Number(limit) || 5));
+    return [...byOther.values()]
+      .sort((a, b) => b._prio - a._prio || b.score - a.score || a.title.localeCompare(b.title))
+      .slice(0, cap)
+      .map(({ _prio, ...clean }) => clean);
+  }
+
+  async focusPaper(keyOrPath, opts = {}) {
+    const view = await this.activateView();
+    if (!view) return false;
+    let matched = this.matchSourceInCorpus(view.state?.corpus, keyOrPath);
+    if (!matched || view.state?.corpus?.isDemo) {
+      const pathHint =
+        typeof keyOrPath === "string"
+          ? keyOrPath
+          : String((keyOrPath && (keyOrPath.path || keyOrPath.notePath)) || opts.folderPath || "").trim();
+      const folderPath = pathHint && pathHint.includes("/") ? pathHint.slice(0, pathHint.lastIndexOf("/")) : "";
+      if (folderPath && typeof this.harvestFolderIntoView === "function") {
+        await this.harvestFolderIntoView(folderPath, view);
+        matched = this.matchSourceInCorpus(view.state?.corpus, keyOrPath);
+      }
+      if (!matched && typeof this.loadScopeIntoView === "function") {
+        await this.loadScopeIntoView({ kind: "whole-vault" }, view);
+        matched = this.matchSourceInCorpus(view.state?.corpus, keyOrPath);
+      }
+    }
+    if (matched && typeof view.focusSource === "function") {
+      return view.focusSource(matched.sourceId);
+    }
+    return false;
   }
 
   registerWithSuiteRegistry() {
     const reg = this.getSuiteRegistry();
     if (!reg) return;
     try {
-      reg.registerPlugin({
+      const getEgo = (keyOrPath, opts) => this.getEgoNeighbors(keyOrPath, opts);
+      const focusP = (keyOrPath, opts) => this.focusPaper(keyOrPath, opts);
+      const entry = reg.registerPlugin({
         id: "taxonomy-constellation",
         name: "Taxonomy Constellation",
         layer: 3,
-        version: this.manifest?.version || "1.2.0",
+        version: this.manifest?.version || "1.3.0",
         getHealth: () => this.getSuiteHealthStatus(),
         getPalette: () => this.resolveActiveTaxonomy(),
         applyPalette: async (slots) => {
           await this.refreshCompanionPalette({ slots });
         },
+        getEgoNeighbors: getEgo,
+        focusPaper: focusP,
         getActions: () => [
           {
             label: "🌌 Open Constellation",
@@ -2463,6 +2728,8 @@ class TaxonomyConstellationPlugin extends Plugin {
           },
         ],
       });
+      if (entry && typeof entry.getEgoNeighbors !== "function") entry.getEgoNeighbors = getEgo;
+      if (entry && typeof entry.focusPaper !== "function") entry.focusPaper = focusP;
     } catch (_) {}
   }
 

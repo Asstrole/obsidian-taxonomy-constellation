@@ -2,6 +2,13 @@
 
 All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidian-taxonomy-constellation`) are documented here.
 
+## 1.3.0 · 2026-12-17
+
+### Live Research Radar Registry Bridge (`window.__researcherSuiteRegistry`)
+- **Read-Only `getEgoNeighbors(keyOrPath)` API:** Exposes top cached cross-corpus discovery edges (`Dialectical Clash`, `Swanson Bridge`, `Gap → Finding`, `Method Twin`, `Citation Link`) with paired verbatim Dual-Quotes and page labels on `window.__researcherSuiteRegistry`, hydrating `Taxonomy PDF Triage 1.18.0`'s right-sidebar **`📡 Research Radar`** Mini Ego-Constellation SVG live.
+- **`focusPaper(keyOrPath)` Launcher & `ConstellationView.focusSource(sourceId)`:** Clicking **`🌌 Expand`** in Research Radar opens or activates Taxonomy Constellation, harvests the paper's folder if not yet loaded, centers the canvas pan/zoom on that exact paper node, and opens its Node Provenance Drawer.
+- **Persistent Session Graph Cache:** Caches the most recent real (non-demo) Constellation graph in memory on the plugin instance and notifies Triage's Command Center / Radar listeners upon completion so neighbor links remain available even after closing the Constellation tab.
+
 ## 1.2.0 · 2026-12-17
 
 ### Researcher Suite Command Center Integration & Suite Registry

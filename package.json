@@ -1,6 +1,6 @@
 {
   "name": "obsidian-taxonomy-constellation",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Layer 3 of the Researcher Suite: cross-corpus epistemic synthesis, offline graph discovery, Swanson A-B-C bridges, Gap-to-Finding matchmaker, and Panoramic Murals.",
   "main": "main.js",
   "scripts": {

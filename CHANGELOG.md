@@ -2,6 +2,13 @@
 
 All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidian-taxonomy-constellation`) are documented here.
 
+## 1.5.0 · 2026-12-18
+
+### Added & Fixed
+- **Bespoke Bento Banner & Cursor-Aligned `🎛️ Command Center` Swap:** Upgraded Constellation's header with matching Command Center title typography, placed **`🎛️ Command Center`** at the exact left-most top-row position so toggling Constellation ↔ Command Center keeps the pointer in place, and added a pure-vector **Constellation Bento SVG Banner** with a colored left vertical accent bar (`renderConstellationBentoBannerSVG()`, synced `cmp -s` with Zotero `v1.2.0`).
+- **Visually Separated Filter Micro-Sections (`CLUSTERS` & `SLOTS`) + Smart Blank-Canvas Toggles:** Grouped Cluster filters (emerald accent bar) and Color Slot filters (sky-blue accent bar) into distinct visual cards separated from the primary action toolbar; clicking **`All Clusters`** or **`All Slots`** now toggles **All On ↔ All Off (Blank Canvas)** with multi-selection support.
+- **Resizable Scope Picker Modal List (`styles.css`):** Converted `.tct-modal` into a flex column and removed the fixed `max-height: 300px` cap on `.tct-picker-list` so dragging the `Select Corpus Scope` dialog taller smoothly expands the visible scope list.
+
 ## 1.4.0 · 2026-12-18
 
 ### Added & Fixed

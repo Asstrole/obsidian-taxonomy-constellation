@@ -15702,6 +15702,39 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     return getBuiltinDisciplinePacks().find((p) => p.id === id) || null;
   }
 
+  function renderConstellationBentoBannerSVG({ theme = "dark" } = {}) {
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0b101b";
+    const cell = isLight ? "#ffffff" : "#111827";
+    const cell2 = isLight ? "#f1f5f9" : "#162033";
+    const stroke = isLight ? "#cbd5e1" : "#24324a";
+    const muted = isLight ? "#64748b" : "#94a3b8";
+    const acc = "#8b5cf6";
+    const dots = ["#FFD400", "#F19837", "#FF6666", "#5FB236", "#2EA8E5", "#A28AE5", "#E56EEE", "#7E8386", "#E2E8F0"];
+    const parts = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 56" width="144" height="56" role="img" aria-label="Taxonomy Constellation graphic">`,
+      `<rect x="0.5" y="0.5" width="143" height="55" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+      `<rect x="6" y="6" width="66" height="44" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.6"/>`,
+      `<circle cx="24" cy="24" r="10" fill="none" stroke="#38bdf8" stroke-width="1" stroke-dasharray="2.5 2" opacity="0.55"/>`,
+      `<circle cx="54" cy="34" r="10" fill="none" stroke="#34d399" stroke-width="1" stroke-dasharray="2.5 2" opacity="0.55"/>`,
+      `<path d="M 24 24 Q 40 10 54 34" fill="none" stroke="#FFD400" stroke-width="1.6" stroke-dasharray="3 2"/>`,
+      `<path d="M 24 24 Q 36 42 54 34" fill="none" stroke="#E56EEE" stroke-width="1.2" opacity="0.8"/>`,
+      `<circle cx="24" cy="24" r="4.5" fill="${cell2}" stroke="#38bdf8" stroke-width="2"/>`,
+      `<circle cx="54" cy="34" r="4.5" fill="${cell2}" stroke="#34d399" stroke-width="2"/>`,
+      `<circle cx="38" cy="14" r="2.8" fill="#FFD400"/>`,
+      `<circle cx="20" cy="40" r="3.2" fill="${cell2}" stroke="#a855f7" stroke-width="1.6"/>`,
+      `<rect x="78" y="6" width="60" height="20" rx="5" fill="${cell2}" stroke="${stroke}"/>`,
+      `<rect x="84" y="11" width="22" height="4" rx="2" fill="${acc}"/><rect x="110" y="11" width="22" height="4" rx="2" fill="#38bdf8" opacity="0.7"/>`,
+      `<rect x="84" y="18" width="38" height="3.5" rx="1.75" fill="${muted}" opacity="0.6"/>`,
+      `<rect x="78" y="30" width="60" height="20" rx="5" fill="${cell}" stroke="${stroke}"/>`,
+    ];
+    dots.forEach((c, i) => {
+      parts.push(`<circle cx="${85 + i * 5.8}" cy="40" r="2.2" fill="${c}"/>`);
+    });
+    parts.push(`</svg>`);
+    return parts.join("");
+  }
+
   // ── Exported API (Complete Spec §7 Contract) ──────────────────────────────
 
   return {
@@ -15792,6 +15825,7 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     exportCorpusMatrixCSV,
     exportObsidianBaseYAML,
     renderStandaloneAdvisorBriefHTML,
+    renderConstellationBentoBannerSVG,
   };
 });
 
@@ -16600,6 +16634,9 @@ class ConstellationView extends ItemView {
       uvPinned: false,
       shiftHeld: false,
       slotFilter: "",
+      selectedSlots: null, // null = All On, Set (size 0 = Blank Canvas / All Off, size > 0 = subset)
+      selectedClusters: null, // null = All On, Set (size 0 = Blank Canvas / All Off, size > 0 = subset)
+      clustersExpanded: false,
       yearMax: null,
       yearBounds: [2000, 2026],
       searchQuery: "",
@@ -16705,17 +16742,24 @@ class ConstellationView extends ItemView {
     root.empty();
     root.addClass("tct-view-root");
 
-    // 0. Consistent Suite Brand Header Bar (matches Researcher Suite Command Center)
+    // 0. Suite-Unified Brand + Action Header (matches Researcher Suite Command Center exact swap position)
     const brandBar = root.createDiv({ cls: "tct-brand-bar" });
-    const brandLeft = brandBar.createDiv({ cls: "tct-brand-left" });
-    brandLeft.createEl("h2", { cls: "tct-brand-title", text: "🌌 Taxonomy Constellation" });
+    const brandTop = brandBar.createDiv({ cls: "tct-brand-top" });
+    const brandLeft = brandTop.createDiv({ cls: "tct-brand-left" });
+    brandLeft.createEl("h2", { cls: "tct-brand-title", text: "Taxonomy Constellation" });
     this.brandPill = brandLeft.createSpan({ cls: "tct-brand-pill", text: "Loading corpus…" });
-    const brandRight = brandBar.createDiv({ cls: "tct-brand-right" });
+    const brandRight = brandTop.createDiv({ cls: "tct-brand-right" });
     brandRight.createSpan({ cls: "tct-brand-sub", text: "Cross-Corpus Epistemic Synthesis" });
 
-    // 1. Frosted-Glass Control Header
-    const header = root.createDiv({ cls: "tct-header" });
-    const leftGrp = header.createDiv({ cls: "tct-header-group" });
+    // Row 1: Primary Suite Bar — 🎛️ Command Center sits first left-aligned to swap in-place with Command Center's 🌌 Constellation button
+    const actionBar = brandBar.createDiv({ cls: "tct-header" });
+    const leftGrp = actionBar.createDiv({ cls: "tct-header-group" });
+
+    const ccBtn = leftGrp.createEl("button", { cls: "tct-btn tct-btn-cc-swap", text: "🎛️ Command Center" });
+    setObsTip(ccBtn, "Switch directly to Researcher Suite Command Center (cursor-aligned with Constellation button)");
+    ccBtn.addEventListener("click", () => {
+      this.plugin.openCommandCenter("objectives");
+    });
 
     this.scopeBtn = leftGrp.createEl("button", { cls: "tct-btn", text: "📂 Scope" });
     setObsTip(this.scopeBtn, "Choose corpus scope (Folder, Multi-Select, Triage Report, Zotero Collection, Whole Vault, or Demo)");
@@ -16740,18 +16784,18 @@ class ConstellationView extends ItemView {
       this.drawCanvas();
     });
 
-    const rightGrp = header.createDiv({ cls: "tct-header-group" });
-    const ccBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "🎛️ Command Center" });
-    setObsTip(ccBtn, "Open the Researcher Suite Command Center to arm Track A Research Objectives, switch Study Packs, or sync palettes");
-    ccBtn.addEventListener("click", () => {
-      this.plugin.openCommandCenter("objectives");
-    });
+    const rightGrp = actionBar.createDiv({ cls: "tct-header-group" });
+    const diceBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "🎲 Dice" });
+    setObsTip(diceBtn, "Serendipity Dice: pick 2 unlinked papers from opposite clusters for a Forced Collision research prompt");
+    diceBtn.addEventListener("click", () => this.triggerSerendipityDice());
 
-    const sparkleBtn = rightGrp.createEl("button", { cls: "tct-btn tct-btn-sm", text: "✨" });
-    setObsTip(sparkleBtn, "Constellation Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)");
-    sparkleBtn.addEventListener("click", () => {
-      this.plugin.recordSparkleClick(header);
-    });
+    const rev2Btn = rightGrp.createEl("button", { cls: "tct-btn", text: "🦉 Reviewer #2" });
+    setObsTip(rev2Btn, "Deterministic 6-metric Devil's Advocate methodological stress test (+ optional hostile referee AI)");
+    rev2Btn.addEventListener("click", () => this.openReviewer2Drawer());
+
+    const aiBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "✨ AI Synthesis" });
+    setObsTip(aiBtn, "Optional BYOK / Local Ollama synthesis for the active track (requires explicit confirmation)");
+    aiBtn.addEventListener("click", () => this.triggerOptionalAiSynthesis());
 
     const presetsBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "📚 Presets" });
     setObsTip(presetsBtn, "Browse 5 Curated Discipline Methodology Presets (Psychology, Phenomenology, Legal/Policy, CS/HCI, Biomedical)");
@@ -16760,6 +16804,12 @@ class ConstellationView extends ItemView {
         this.state.activeProfiles = this.plugin.resolveActiveProfiles();
         this.renderAll();
       });
+    });
+
+    const sparkleBtn = rightGrp.createEl("button", { cls: "tct-btn tct-btn-sm", text: "✨" });
+    setObsTip(sparkleBtn, "Constellation Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)");
+    sparkleBtn.addEventListener("click", () => {
+      this.plugin.recordSparkleClick(actionBar);
     });
 
     this.healthBadge = rightGrp.createSpan({ cls: "tct-health-badge", text: "✅ Healthy" });
@@ -16774,26 +16824,40 @@ class ConstellationView extends ItemView {
       }
     });
 
-    const diceBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "🎲 Dice" });
-    setObsTip(diceBtn, "Serendipity Dice: pick 2 unlinked papers from opposite clusters for a Forced Collision research prompt");
-    diceBtn.addEventListener("click", () => this.triggerSerendipityDice());
-
-    const rev2Btn = rightGrp.createEl("button", { cls: "tct-btn", text: "🦉 Reviewer #2" });
-    setObsTip(rev2Btn, "Deterministic 6-metric Devil's Advocate methodological stress test (+ optional hostile referee AI)");
-    rev2Btn.addEventListener("click", () => this.openReviewer2Drawer());
-
-    const aiBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "✨ AI Synthesis" });
-    setObsTip(aiBtn, "Optional BYOK / Local Ollama synthesis for the active track (requires explicit confirmation)");
-    aiBtn.addEventListener("click", () => this.triggerOptionalAiSynthesis());
-
-    const expBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "📤 Export" });
+    const expBtn = rightGrp.createEl("button", { cls: "tct-btn is-primary", text: "📤 Export" });
     setObsTip(expBtn, "Export Panoramic Mural (.excalidraw.md/.svg/.pdf), .base/.csv Matrix, Markdown Report, or Standalone HTML Brief");
     expBtn.addEventListener("click", () => {
       if (!this.state.corpus) return;
       new ExportConstellationModal(this.app, this.plugin, this.state).open();
     });
 
-    const helpBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "?" });
+    // 1. Bespoke Suite Bento Page Banner (matching Command Center Bento headers with colored vertical bar)
+    const banner = root.createDiv({ cls: "tct-page-banner" });
+    const svgBox = banner.createDiv({ cls: "tct-page-banner-graphic" });
+    const doc = getDoc(root);
+    const isLightTheme = Boolean(doc && doc.body && doc.body.classList.contains("theme-light") && !doc.body.classList.contains("theme-dark"));
+    if (typeof Core.renderConstellationBentoBannerSVG === "function" && typeof DOMParser === "function") {
+      try {
+        const parsed = new DOMParser().parseFromString(
+          Core.renderConstellationBentoBannerSVG({ theme: isLightTheme ? "light" : "dark" }),
+          "image/svg+xml"
+        );
+        const svgRoot = parsed && parsed.documentElement;
+        if (svgRoot && svgRoot.nodeName && svgRoot.nodeName.toLowerCase() === "svg") {
+          svgBox.appendChild((doc || document).importNode(svgRoot, true));
+        }
+      } catch (_) {}
+    }
+    const bannerCopy = banner.createDiv({ cls: "tct-page-banner-copy" });
+    const bannerTitleRow = bannerCopy.createDiv({ cls: "tct-page-banner-title-row" });
+    bannerTitleRow.createSpan({ cls: "tct-page-banner-kicker", text: "EPISTEMIC GRAPH & SWANSON DISCOVERY" });
+    bannerTitleRow.createEl("h3", { cls: "tct-page-banner-title", text: "Cross-Corpus Constellation Atlas" });
+    bannerCopy.createDiv({
+      cls: "tct-page-banner-desc",
+      text: "Explore Louvain clusters, uncited Swanson A-B-C structural bridges, Gap→Finding links, Dialectical Friction, and Reviewer #2 audits — 100% offline.",
+    });
+    const bannerActions = banner.createDiv({ cls: "tct-page-banner-actions" });
+    const helpBtn = bannerActions.createEl("button", { cls: "tct-btn tct-btn-sm tct-guide-btn", text: "? Visual Guide" });
     setObsTip(helpBtn, "How to Read Your Constellation & 60-Second Interactive Demo");
     helpBtn.addEventListener("click", () => {
       new HowToReadConstellationModal(this.app, this.plugin, () => {
@@ -16804,11 +16868,19 @@ class ConstellationView extends ItemView {
     // 1b. Milestone Constellation Shimmer Banner (Swanson A-B-C First Discovery)
     this.milestoneBannerEl = root.createDiv({ cls: "tct-milestone-banner is-hidden" });
 
-    // 2. Sub-Toolbar: 9 True-Color Slot Filter Chips + Year Scrubber + Search
+    // 2. Visually Differentiated Filter Rail (Clusters Micro-Bar + Color Slots Micro-Bar + Year/Search)
     const sub = root.createDiv({ cls: "tct-subbar" });
-    this.slotChipsEl = sub.createDiv({ cls: "tct-slot-chips" });
 
-    const controlsRight = sub.createDiv({ cls: "tct-header-group" });
+    const clusterSection = sub.createDiv({ cls: "tct-filter-section is-clusters" });
+    clusterSection.createSpan({ cls: "tct-filter-kicker", text: "CLUSTERS" });
+    this.clusterChipsEl = clusterSection.createDiv({ cls: "tct-slot-chips" });
+
+    const slotRow = sub.createDiv({ cls: "tct-subbar-slot-row" });
+    const slotSection = slotRow.createDiv({ cls: "tct-filter-section is-slots" });
+    slotSection.createSpan({ cls: "tct-filter-kicker", text: "SLOTS" });
+    this.slotChipsEl = slotSection.createDiv({ cls: "tct-slot-chips" });
+
+    const controlsRight = slotRow.createDiv({ cls: "tct-header-group tct-filter-right" });
     const scrubWrap = controlsRight.createDiv({ cls: "tct-scrubber-wrap" });
     this.yearLabelEl = scrubWrap.createSpan({ text: "Year: All" });
     this.yearInput = scrubWrap.createEl("input", { type: "range", cls: "tct-scrubber-input" });
@@ -16904,6 +16976,10 @@ class ConstellationView extends ItemView {
     this.state.selectedSourceId = null;
     this.state.serendipityRoll = null;
     this.state.serendipityVisited = [];
+    this.state.slotFilter = "";
+    this.state.selectedSlots = null;
+    this.state.selectedClusters = null;
+    this.state.clustersExpanded = false;
     this.state.drawerMode = "overview";
     this.state.zoom = 1;
     this.state.panX = 0;
@@ -16983,6 +17059,7 @@ class ConstellationView extends ItemView {
     }
     if (this.yearLabelEl) this.yearLabelEl.textContent = `≤ ${this.state.yearMax}`;
 
+    this.renderClusterChips();
     this.renderSlotChips();
     this.renderLegendBar();
     this.updateUvUi();
@@ -17010,28 +17087,121 @@ class ConstellationView extends ItemView {
     return true;
   }
 
+  renderClusterChips() {
+    if (!this.clusterChipsEl || !this.state.offlineGraph) return;
+    this.clusterChipsEl.empty();
+    const comms = this.state.offlineGraph.communities || [];
+    const parentSec = this.clusterChipsEl.parentElement;
+    if (parentSec) parentSec.hidden = comms.length === 0;
+    if (!comms.length) return;
+
+    const palette = ["#38BDF8", "#34D399", "#C084FC", "#FBBF24", "#FB7185", "#2DD4BF"];
+    const sel = this.state.selectedClusters;
+    const isAllOn = sel === null;
+    const isAllOff = sel !== null && sel.size === 0;
+
+    const allChip = this.clusterChipsEl.createEl("button", {
+      cls: `tct-chip tct-chip-master${isAllOn ? " is-active" : isAllOff ? " is-blank-off" : ""}`,
+      text: isAllOff ? "All Clusters ○" : "All Clusters",
+    });
+    setObsTip(
+      allChip,
+      isAllOn
+        ? "All clusters visible — click to clear all to a blank canvas"
+        : "Click to restore all clusters on the canvas"
+    );
+    allChip.addEventListener("click", () => {
+      this.state.selectedClusters = isAllOn ? new Set() : null;
+      this.renderClusterChips();
+      this.drawCanvas();
+    });
+
+    const maxInline = 6;
+    const visibleComms = this.state.clustersExpanded ? comms : comms.slice(0, maxInline);
+    visibleComms.forEach((comm, idx) => {
+      const cnt = (comm.memberSourceIds || comm.memberIds || []).length;
+      const isOn = sel === null ? true : sel.has(comm.clusterId);
+      const chip = this.clusterChipsEl.createEl("button", {
+        cls: `tct-chip${sel !== null && isOn ? " is-active" : !isOn ? " is-off" : ""}`,
+      });
+      appendSwatchDot(chip, palette[idx % palette.length]);
+      chip.createSpan({ text: `${String(comm.label || comm.clusterId).slice(0, 22)} (${cnt})` });
+      setObsTip(chip, `Click to toggle cluster "${comm.label}" (${cnt} paper${cnt === 1 ? "" : "s"})`);
+      chip.addEventListener("click", () => {
+        if (this.state.selectedClusters === null) {
+          this.state.selectedClusters = new Set([comm.clusterId]);
+        } else {
+          const next = new Set(this.state.selectedClusters);
+          if (next.has(comm.clusterId)) next.delete(comm.clusterId);
+          else next.add(comm.clusterId);
+          this.state.selectedClusters = next.size >= comms.length ? null : next;
+        }
+        this.renderClusterChips();
+        this.drawCanvas();
+      });
+    });
+
+    if (comms.length > maxInline) {
+      const moreBtn = this.clusterChipsEl.createEl("button", {
+        cls: "tct-chip tct-chip-more",
+        text: this.state.clustersExpanded ? "▴ Less" : `+${comms.length - maxInline} more ▾`,
+      });
+      moreBtn.addEventListener("click", () => {
+        this.state.clustersExpanded = !this.state.clustersExpanded;
+        this.renderClusterChips();
+      });
+    }
+  }
+
   renderSlotChips() {
     if (!this.slotChipsEl || !this.state.corpus) return;
     this.slotChipsEl.empty();
     const slots = (this.state.corpus.taxonomy && this.state.corpus.taxonomy.slots) || Core.DEFAULT_SLOTS;
+    const visibleSlots = slots.filter((sl) => {
+      const cnt = (this.state.corpus.atoms || []).filter((a) => String(a.slotNum) === String(sl.num)).length;
+      return cnt > 0 || sl.enabled !== false;
+    });
+    const sel = this.state.selectedSlots;
+    const isAllOn = sel === null;
+    const isAllOff = sel !== null && sel.size === 0;
 
     const allChip = this.slotChipsEl.createEl("button", {
-      cls: `tct-chip${!this.state.slotFilter ? " is-active" : ""}`,
-      text: "All Slots",
+      cls: `tct-chip tct-chip-master${isAllOn ? " is-active" : isAllOff ? " is-blank-off" : ""}`,
+      text: isAllOff ? "All Slots ○" : "All Slots",
     });
-    allChip.addEventListener("click", () => { this.state.slotFilter = ""; this.renderSlotChips(); this.drawCanvas(); });
+    setObsTip(
+      allChip,
+      isAllOn
+        ? "All color slots visible — click to clear all to a blank canvas"
+        : "Click to restore all color slots on the canvas"
+    );
+    allChip.addEventListener("click", () => {
+      this.state.selectedSlots = isAllOn ? new Set() : null;
+      this.state.slotFilter = "";
+      this.renderSlotChips();
+      this.drawCanvas();
+    });
 
-    for (const sl of slots) {
-      const cnt = (this.state.corpus.atoms || []).filter((a) => String(a.slotNum) === sl.num).length;
-      if (!cnt && sl.enabled === false) continue;
+    for (const sl of visibleSlots) {
+      const numStr = String(sl.num);
+      const cnt = (this.state.corpus.atoms || []).filter((a) => String(a.slotNum) === numStr).length;
+      const isOn = sel === null ? true : sel.has(numStr);
       const chip = this.slotChipsEl.createEl("button", {
-        cls: `tct-chip${this.state.slotFilter === sl.num ? " is-active" : ""}`,
+        cls: `tct-chip${sel !== null && isOn ? " is-active" : !isOn ? " is-off" : ""}`,
       });
       appendSwatchDot(chip, sl.hex);
       chip.createSpan({ text: `${sl.name} (${cnt})` });
-      setObsTip(chip, `Filter papers containing Slot ${sl.num}: ${sl.label}`);
+      setObsTip(chip, `Click to toggle Slot ${sl.num}: ${sl.label}`);
       chip.addEventListener("click", () => {
-        this.state.slotFilter = this.state.slotFilter === sl.num ? "" : sl.num;
+        if (this.state.selectedSlots === null) {
+          this.state.selectedSlots = new Set([numStr]);
+        } else {
+          const next = new Set(this.state.selectedSlots);
+          if (next.has(numStr)) next.delete(numStr);
+          else next.add(numStr);
+          this.state.selectedSlots = next.size >= visibleSlots.length ? null : next;
+        }
+        this.state.slotFilter = this.state.selectedSlots && this.state.selectedSlots.size === 1 ? [...this.state.selectedSlots][0] : "";
         this.renderSlotChips();
         this.drawCanvas();
       });
@@ -17131,7 +17301,18 @@ class ConstellationView extends ItemView {
     const sourcePassesFilter = (s) => {
       if (!s) return false;
       if (this.state.yearMax != null && s.year != null && s.year > this.state.yearMax) return false;
-      if (this.state.slotFilter && !((s.slotCounts && s.slotCounts[this.state.slotFilter]) > 0)) return false;
+      if (this.state.selectedClusters !== null) {
+        if (this.state.selectedClusters.size === 0) return false;
+        const cid = offlineGraph?.nodeToCluster?.[s.sourceId];
+        if (!this.state.selectedClusters.has(cid)) return false;
+      }
+      if (this.state.selectedSlots !== null) {
+        if (this.state.selectedSlots.size === 0) return false;
+        const hasAnySlot = [...this.state.selectedSlots].some((sn) => ((s.slotCounts && s.slotCounts[sn]) || 0) > 0);
+        if (!hasAnySlot) return false;
+      } else if (this.state.slotFilter && !((s.slotCounts && s.slotCounts[this.state.slotFilter]) > 0)) {
+        return false;
+      }
       if (this.state.searchQuery) {
         const q = this.state.searchQuery;
         const hay = `${s.displayAuthorYear} ${s.title} ${s.citekey}`.toLowerCase();
@@ -17152,6 +17333,8 @@ class ConstellationView extends ItemView {
     for (const c of layout.clusters || []) {
       const [sx, sy] = this.worldToScreen(c.x, c.y, m);
       const col = clusterColors[c.index % clusterColors.length];
+      const clusterDimmed =
+        this.state.selectedClusters !== null && !this.state.selectedClusters.has(c.clusterId);
       ctx.save();
       ctx.beginPath();
       ctx.arc(sx, sy, Math.max(36, c.radius * m.scale), 0, Math.PI * 2);
@@ -17159,10 +17342,10 @@ class ConstellationView extends ItemView {
       ctx.fill();
       ctx.setLineDash([4, 5]);
       ctx.strokeStyle = col;
-      ctx.globalAlpha = uv ? 0.14 : 0.25;
+      ctx.globalAlpha = clusterDimmed ? 0.06 : uv ? 0.14 : 0.25;
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      ctx.globalAlpha = uv ? 0.35 : 0.72;
+      ctx.globalAlpha = clusterDimmed ? 0.15 : uv ? 0.35 : 0.72;
       ctx.fillStyle = mutedText;
       ctx.font = "600 11px Inter, sans-serif";
       ctx.textAlign = "center";

@@ -2,6 +2,11 @@
 
 All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidian-taxonomy-constellation`) are documented here.
 
+## 1.5.1 · 2026-12-18
+
+### Improved
+- **Collision-Guarded Canvas Edge-Pill Labels & Unclipped Toolbar Labels (`src/main.js`, `styles.css`):** Added a 2D bounding-box collision pass after stroking discovery arcs so floating Swanson/Friction/Gap pills never overlap one another (selected arc always wins), widened cluster pill labels to 34 chars, and widened `.tct-search-input` to `225px`.
+
 ## 1.5.0 · 2026-12-18
 
 ### Added & Fixed

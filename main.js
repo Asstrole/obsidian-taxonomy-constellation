@@ -12590,7 +12590,7 @@ const ConstellationCore = (() => {
       { scopeLabel: "Human-AI Trust Starter Demo (8 CC-BY Papers)", vaultName: "DemoVault" }
     );
     const offlineGraph = analyzeCorpusOffline(corpus);
-    return { corpus, offlineGraph, activeProfiles: profiles };
+    return { corpus, offlineGraph, activeProfiles: profiles, demoNotes: markdownNotes };
   }
 
   // ── 5. Deterministic Canvas Layout (`computeConstellationLayout`) ─────────
@@ -16705,6 +16705,14 @@ class ConstellationView extends ItemView {
     root.empty();
     root.addClass("tct-view-root");
 
+    // 0. Consistent Suite Brand Header Bar (matches Researcher Suite Command Center)
+    const brandBar = root.createDiv({ cls: "tct-brand-bar" });
+    const brandLeft = brandBar.createDiv({ cls: "tct-brand-left" });
+    brandLeft.createEl("h2", { cls: "tct-brand-title", text: "🌌 Taxonomy Constellation" });
+    this.brandPill = brandLeft.createSpan({ cls: "tct-brand-pill", text: "Loading corpus…" });
+    const brandRight = brandBar.createDiv({ cls: "tct-brand-right" });
+    brandRight.createSpan({ cls: "tct-brand-sub", text: "Cross-Corpus Epistemic Synthesis" });
+
     // 1. Frosted-Glass Control Header
     const header = root.createDiv({ cls: "tct-header" });
     const leftGrp = header.createDiv({ cls: "tct-header-group" });
@@ -16956,6 +16964,12 @@ class ConstellationView extends ItemView {
     if (!c || !g) return;
 
     if (this.scopeBtn) this.scopeBtn.textContent = `📂 ${c.scopeLabel || "Corpus"}`;
+    if (this.brandPill) {
+      const clusters = Array.isArray(g.communities) ? g.communities.length : 0;
+      const modeTag = this.state.mode === "epoche" ? "Epoché" : "Track A";
+      const demoTag = c.isDemo ? " · Starter Demo" : "";
+      this.brandPill.textContent = `${c.sources.length} source${c.sources.length === 1 ? "" : "s"} · ${c.atoms.length} atom${c.atoms.length === 1 ? "" : "s"} · ${clusters} cluster${clusters === 1 ? "" : "s"} · ${modeTag}${demoTag}`;
+    }
     if (this.healthBadge) {
       const r2 = g.reviewer2;
       this.healthBadge.textContent =
@@ -17591,13 +17605,19 @@ class ConstellationView extends ItemView {
     const actions = card.createDiv({ cls: "tct-card-actions" });
     const pdfUri = (this.plugin.settings.preferZotFlowLinks && atom.backlinks?.zotflowUri) || atom.backlinks?.zoteroPdfUri;
     if (pdfUri) {
+      const isDemoJump = this.plugin.isDemoUriOrAtom(pdfUri, atom, source);
       const pdfBtn = actions.createEl("button", { cls: "tct-btn tct-btn-sm", text: `📄 Open PDF${atom.pageLabel ? ` (p. ${atom.pageLabel})` : ""}` });
-      setObsTip(pdfBtn, `Jump directly to highlighted annotation: ${pdfUri}`);
-      pdfBtn.addEventListener("click", () => this.plugin.openExternalUri(pdfUri));
+      setObsTip(
+        pdfBtn,
+        isDemoJump
+          ? "Preview bundled Starter Demo passage (no local Zotero PDF for synthetic demo papers)"
+          : `Jump directly to highlighted annotation: ${pdfUri}`
+      );
+      pdfBtn.addEventListener("click", () => this.plugin.openExternalUri(pdfUri, { atom, source, view: this }));
     }
     if (atom.locator?.notePath) {
       const noteBtn = actions.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📝 Open Note" });
-      setObsTip(noteBtn, `Open ${atom.locator.notePath}${atom.locator.lineStart ? ` at line ${atom.locator.lineStart}` : ""}`);
+      setObsTip(noteBtn, `Open ${atom.locator.notePath}${atom.locator.lineStart ? ` at line ${atom.locator.lineStart}` : ""} (auto-creates bundled Starter Demo note if missing)`);
       noteBtn.addEventListener("click", () => this.plugin.openNoteAtAtom(atom));
     }
   }
@@ -17709,7 +17729,9 @@ class ConstellationView extends ItemView {
         }
         if (s.zotero?.parentKey) {
           const b = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📚 Open in Zotero" });
-          b.addEventListener("click", () => this.plugin.openExternalUri(`zotero://select/${s.zotero.libPath || "library"}/items/${s.zotero.parentKey}`));
+          b.addEventListener("click", () =>
+            this.plugin.openExternalUri(`zotero://select/${s.zotero.libPath || "library"}/items/${s.zotero.parentKey}`, { source: s, view: this })
+          );
         }
         if (s.obsidian?.visualBookPaths?.length) {
           const b = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "🎨 Visual Book" });
@@ -18855,15 +18877,127 @@ class TaxonomyConstellationPlugin extends Plugin {
     }
   }
 
-  // ── Navigation, Block Anchor Hydration, Objective Saving & Zotero Write-Back ──
+  // ── Navigation, Demo Materialization, Block Anchor Hydration, Objective Saving & Zotero Write-Back ──
 
-  openExternalUri(uri) {
+  isDemoUriOrAtom(uri = "", atom = null, source = null) {
+    const u = String(uri || "");
+    if (/\/items\/(?:PDF0000\d|DEMO_)/i.test(u)) return true;
+    const np = String(atom?.locator?.notePath || source?.obsidian?.primaryNotePath || "");
+    if (np.startsWith("_Demo/")) return true;
+    return false;
+  }
+
+  getBundledDemoNoteByPath(filePath) {
+    const clean = String(filePath || "").replace(/^\/+/, "");
+    if (!clean) return null;
+    if (!this._demoNotesByPath) {
+      this._demoNotesByPath = new Map();
+      try {
+        const bundle = Core.buildStarterDemoCorpus();
+        for (const n of bundle?.demoNotes || []) {
+          if (n && n.path && typeof n.content === "string") {
+            this._demoNotesByPath.set(n.path, n.content);
+          }
+        }
+      } catch (_) {}
+    }
+    return this._demoNotesByPath.get(clean) || null;
+  }
+
+  async ensureVaultFolderPath(folderPath) {
+    const parts = String(folderPath || "").split("/").filter(Boolean);
+    let cur = "";
+    for (const seg of parts) {
+      cur = cur ? `${cur}/${seg}` : seg;
+      const existing = this.app.vault.getAbstractFileByPath(cur);
+      if (!existing) {
+        try {
+          await this.app.vault.createFolder(cur);
+        } catch (_) {}
+      }
+    }
+  }
+
+  async materializeDemoNoteIfNeeded(filePath) {
+    const existing = this.app.vault.getAbstractFileByPath(filePath);
+    if (existing instanceof TFile) return { file: existing, created: false };
+    const demoContent = this.getBundledDemoNoteByPath(filePath);
+    if (!demoContent) return { file: null, created: false };
+    const slash = filePath.lastIndexOf("/");
+    if (slash > 0) await this.ensureVaultFolderPath(filePath.slice(0, slash));
+    const createdFile = await this.app.vault.create(filePath, demoContent);
+    new Notice(`✨ Created Starter Demo note in vault: ${filePath}`);
+    return { file: createdFile, created: true };
+  }
+
+  openDemoPassagePreviewModal({ uri = "", atom = null, source = null, view = null } = {}) {
+    const modal = new Modal(this.app);
+    const { contentEl } = modal;
+    contentEl.empty();
+    contentEl.addClass("tct-modal");
+
+    const title = source?.title || atom?.citekey || "Starter Demo Paper";
+    contentEl.createEl("h3", { text: `📄 Starter Demo Passage — ${title}` });
+
+    const noteBanner = contentEl.createDiv({ cls: "tct-demo-info-box" });
+    noteBanner.createEl("strong", { text: "Bundled Synthetic Demo Paper (No Local Zotero PDF)" });
+    noteBanner.createDiv({
+      cls: "setting-item-description",
+      text: "The 60-second Human-AI Trust Starter Demo uses synthetic CC-BY citations (PDF00001–PDF00008), so there is no local PDF inside your Zotero library to jump to. Create the Demo Markdown note in your vault to read the full source, or switch Scope to your own Vault / Zotero collection for live PDF page jumps.",
+    });
+
+    if (atom?.verbatimQuote) {
+      const qBox = contentEl.createDiv({ cls: "tct-card" });
+      qBox.createEl("strong", {
+        text: `${source?.citekey || atom.citekey || ""}${atom.pageLabel ? ` · p. ${atom.pageLabel}` : ""}`,
+      });
+      qBox.createDiv({ cls: "tct-quote-text", text: `"${atom.verbatimQuote}"` });
+      if (atom.aiRationale || atom.userComment) {
+        qBox.createDiv({
+          cls: "setting-item-description",
+          text: [atom.userComment, atom.aiRationale].filter(Boolean).join(" · "),
+        });
+      }
+    }
+
+    const row = contentEl.createDiv({ cls: "tct-header-group" });
+    const notePath = atom?.locator?.notePath || source?.obsidian?.primaryNotePath || "";
+    if (notePath) {
+      const openNoteBtn = row.createEl("button", { cls: "tct-btn is-primary", text: "📝 Create & Open Demo Note" });
+      openNoteBtn.addEventListener("click", async () => {
+        modal.close();
+        if (atom) await this.openNoteAtAtom(atom);
+        else await this.openVaultPath(notePath);
+      });
+    }
+    if (view) {
+      const scopeBtn = row.createEl("button", { cls: "tct-btn", text: "📂 Switch to Your Vault / Zotero Scope" });
+      scopeBtn.addEventListener("click", () => {
+        modal.close();
+        new ScopePickerModal(this.app, this, (choice) => this.loadScopeIntoView(choice, view)).open();
+      });
+    }
+    const closeBtn = row.createEl("button", { cls: "tct-btn", text: "Close" });
+    closeBtn.addEventListener("click", () => modal.close());
+
+    modal.open();
+  }
+
+  openExternalUri(uri, opts = {}) {
+    if (this.isDemoUriOrAtom(uri, opts?.atom, opts?.source)) {
+      this.openDemoPassagePreviewModal(Object.assign({ uri }, opts));
+      return;
+    }
     const win = typeof window !== "undefined" ? window : null;
     if (win && typeof win.open === "function") win.open(uri, "_blank");
   }
 
   async openVaultPath(filePath) {
-    const f = this.app.vault.getAbstractFileByPath(filePath);
+    let f = this.app.vault.getAbstractFileByPath(filePath);
+    if (!(f instanceof TFile)) {
+      const mat = await this.materializeDemoNoteIfNeeded(filePath);
+      f = mat.file;
+    }
     if (f instanceof TFile) {
       const leaf = this.app.workspace.getLeaf("tab");
       await leaf.openFile(f);
@@ -18874,7 +19008,11 @@ class TaxonomyConstellationPlugin extends Plugin {
 
   async openNoteAtAtom(atom) {
     if (!atom || !atom.locator || !atom.locator.notePath) return;
-    const f = this.app.vault.getAbstractFileByPath(atom.locator.notePath);
+    let f = this.app.vault.getAbstractFileByPath(atom.locator.notePath);
+    if (!(f instanceof TFile)) {
+      const mat = await this.materializeDemoNoteIfNeeded(atom.locator.notePath);
+      f = mat.file;
+    }
     if (!(f instanceof TFile)) {
       new Notice(`Source note not found: ${atom.locator.notePath}`);
       return;

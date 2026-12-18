@@ -2,6 +2,13 @@
 
 All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidian-taxonomy-constellation`) are documented here.
 
+## 1.4.0 · 2026-12-18
+
+### Added & Fixed
+- **Consistent Suite Brand Title Bar:** Added a clean top brand header (`🌌 Taxonomy Constellation` + live corpus/cluster/mode emerald status pill) matching `Researcher Suite Command Center` across Obsidian and Zotero.
+- **Starter Demo Auto-Materialization (`📝 Open Note`):** Clicking **`📝 Open Note`** on any Starter Demo paper (`_Demo/Human_AI_Trust/...`) now automatically creates the missing bundled CC-BY Markdown note inside your vault and jumps directly to the passage line instead of displaying a "Source note not found" error.
+- **Starter Demo PDF Preview Modal (`📄 Open PDF` / `📚 Open in Zotero`):** Clicking **`📄 Open PDF`** on a synthetic Starter Demo paper (`PDF00001`–`PDF00008`, which has no local Zotero PDF) now opens a clear read-only **Starter Demo Passage Preview** dialog with 1-click buttons to create & open the Demo Markdown note or switch to your own Vault / Zotero scope instead of silently failing.
+
 ## 1.3.1 · 2026-12-17
 
 ### Fixed

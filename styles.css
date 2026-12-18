@@ -39,6 +39,70 @@
   font-size: var(--font-ui-small);
 }
 
+/* Consistent Suite Brand Header Bar (mirrors Researcher Suite Command Center) */
+.tct-brand-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px 8px;
+  background: var(--background-primary);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.tct-brand-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.tct-brand-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-normal);
+}
+
+.tct-brand-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.48);
+}
+
+.theme-light .tct-brand-pill {
+  color: #047857;
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(5, 150, 105, 0.42);
+}
+
+.tct-brand-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tct-brand-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.tct-demo-info-box {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(168, 85, 247, 0.1);
+  border: 1px solid rgba(168, 85, 247, 0.36);
+}
+
 /* Frosted-Glass Control Header */
 .tct-header {
   display: flex;

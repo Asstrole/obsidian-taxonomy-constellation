@@ -2712,7 +2712,7 @@ class TaxonomyConstellationPlugin extends Plugin {
         id: "taxonomy-constellation",
         name: "Taxonomy Constellation",
         layer: 3,
-        version: this.manifest?.version || "1.3.0",
+        version: this.manifest?.version || "1.3.1",
         getHealth: () => this.getSuiteHealthStatus(),
         getPalette: () => this.resolveActiveTaxonomy(),
         applyPalette: async (slots) => {

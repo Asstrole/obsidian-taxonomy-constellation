@@ -2,6 +2,12 @@
 
 All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidian-taxonomy-constellation`) are documented here.
 
+## 1.3.1 · 2026-12-17
+
+### Fixed
+- **Anthropic Claude `temperature` Compatibility Hotfix (`constellation-core.js`, synced `cmp -s` with Zotero `v1.1.3`):**
+  - Removed hardcoded `temperature: 0.2` from Anthropic `/v1/messages` requests so newer Claude models (e.g., `claude-sonnet-5-5`) no longer reject requests with HTTP 400 (`temperature is deprecated for this model`), and added an automatic 1-shot retry without `temperature` for any model/provider that rejects it.
+
 ## 1.3.0 · 2026-12-17
 
 ### Live Research Radar Registry Bridge (`window.__researcherSuiteRegistry`)

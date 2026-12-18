@@ -1,7 +1,7 @@
 {
   "id": "taxonomy-constellation",
   "name": "Taxonomy Constellation",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "minAppVersion": "1.5.0",
   "description": "Cross-corpus epistemic synthesis & discovery: offline TF-IDF/Louvain graph, Swanson A-B-C bridges, Gap-to-Finding matchmaker, UV Blacklight, Panoramic Murals (.excalidraw.md/.svg/.pdf), .base/.csv, Advisor HTML & optional BYOK/Ollama.",
   "author": "Asstrole",

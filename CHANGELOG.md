@@ -2,6 +2,20 @@
 
 All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidian-taxonomy-constellation`) are documented here.
 
+## 1.6.0 · 2026-12-19
+
+### Added
+- **Clean Individual `.md` Note Extraction for Monolithic ZotFlow Files (`src/core/constellation-core.js`, `src/main.js`):**
+  - Clicking **`📝 Open Note`** on any evidence card whose source is a monolithic ZotFlow multi-note file (`<!-- ZF_NOTE_BEG_<KEY> --> ... <!-- ZF_NOTE_END_<KEY> -->` or multi-annotation `> [!zotflow-...]` export) now automatically extracts and opens ONLY that clean standalone child note or PDF annotation as its own editable `.md` file inside `_Constellation_Exports/Individual_Notes/<Author (Year)>/` (configurable in Settings).
+  - Completely scrubs raw `<!-- ZF_NOTE_META data-citation-items="..." -->` JSON walls, `<!-- ZF_NOTE_BEG/END -->` comment markers, giant `data-annotation` HTML spans, and DarkReader paste wrappers into crisp readable Markdown with a compact top provenance bar linking back to the parent note, Zotero item, and PDF page.
+  - Idempotent & non-destructive: original locked ZotFlow files stay 100% untouched, existing extracted `.md` notes are reopened without overwriting your edits, and `constellation_extracted_child: true` frontmatter prevents double-counting during corpus re-scans.
+  - Clicking **`📝 Open Note`** on a monolithic paper's top inspector card opens the new **`Individual Notes` Picker Modal** listing every child note, a 1-click **`✨ Extract All Child Notes (.md)`** batch splitter, a **`🗒️ Clean PDF Annotations Digest (.md)`** builder, and an explicit **`📜 Open Full Source File`** fallback.
+  - Added **Multi-note Literature Open Mode** (`Individual Extracted .md Note (Recommended)` vs `Always Open Full Source Note`) and **Individual Extracted Notes Folder** settings.
+
+### Fixed
+- **Accurate ZotFlow → Zotero PDF Deep-Link Resolution (`src/core/constellation-core.js`, `src/main.js`):** Captures `.pdf` attachment keys directly from ZotFlow `## Attachments` links, fixes personal Zotero user IDs so they map to `library` instead of `groups/<userID>`, and resolves `type=open-annotation` into exact `zotero://open-pdf/library/items/<ATT_KEY>?page=<P>&annotation=<ANN_KEY>` URIs even in vaults without ZotFlow installed.
+- **ZotFlow `creators:` Author Labels & DarkReader Noise Filtering (`src/core/constellation-core.js`):** Parses YAML `creators:` lists so ZotFlow paper nodes render clean `Author (Year)` labels instead of truncated titles, and ignores pure-numeric NotebookLM/DarkReader citation superscript chips (`2930`, `5758`, `72...`) and dark-mode body-text gray wrappers.
+
 ## 1.5.2 · 2026-12-18
 
 ### Fixed

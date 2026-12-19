@@ -74,7 +74,7 @@ global.activeDocument = {
 };
 
 function buildMockObsidian() {
-  const log = { commands: {}, views: {}, notices: [], created: {}, modified: {}, binaries: {}, requests: [], ribbon: false, tab: null, fileMenuRegistered: false };
+  const log = { commands: {}, views: {}, notices: [], created: {}, modified: {}, binaries: {}, requests: [], openedFiles: [], ribbon: false, tab: null, fileMenuRegistered: false };
   const files = new Map();
   const folders = new Set(["Papers"]);
 
@@ -161,7 +161,7 @@ function buildMockObsidian() {
     getLeaf: () => {
       const leaf = {
         view: null,
-        openFile: async () => {},
+        openFile: async (f, opts) => { log.openedFiles.push({ path: f?.path || "", opts: opts || null }); },
         setViewState: async ({ type }) => {
           if (log.views[type]) {
             leaf.view = log.views[type](leaf);
@@ -396,6 +396,55 @@ for (const rel of ["../src/main.js", "../main.js"]) {
     assert.equal(focusedOk, true, "ConstellationView.focusSource selects and centers node");
     assert.equal(view.state.selectedSourceId, firstSource.sourceId);
     assert.equal(view.state.drawerMode, "node");
+
+    // 8e. v1.6.0: Monolithic ZotFlow individual-note extraction & accurate Zotero PDF fallback URI
+    const zfTranslated = plugin.translateZotFlowUriToZotero(
+      "obsidian://zotflow?type=open-annotation&libraryID=999888&key=ANNO0011",
+      { pageLabel: "11", locator: {}, backlinks: {} },
+      { zotero: { libPath: "library", attachmentKey: "PDFATT01", pdfAttachmentKeys: ["PDFATT01"] } }
+    );
+    assert.equal(zfTranslated, "zotero://open-pdf/library/items/PDFATT01?page=11&annotation=ANNO0011");
+
+    const monoContent = [
+      "---",
+      "zotero-key: PARNT001",
+      "citationKey: vance2024clarity",
+      "title: Cognitive Clarity in Complex Decisions",
+      "creators:",
+      "  - Elena Vance",
+      "year: 2024",
+      "---",
+      "## Attachments",
+      "- [Vance - 2024.pdf](obsidian://zotflow?type=open-attachment&libraryID=999888&key=PDFATT01)",
+      "## Notes",
+      "<!-- ZF_NOTE_BEG_CHILD001 -->",
+      '<!-- ZF_NOTE_META data-schema-version="9" -->',
+      "# Findings",
+      "Verified provenance cues improved calibration across every condition.",
+      "<!-- ZF_NOTE_END_CHILD001 -->",
+    ].join("\n");
+    await env.app.vault.create("Papers/vance2024clarity.md", monoContent);
+    await plugin.openNoteAtAtom(
+      {
+        verbatimQuote: "Verified provenance cues improved calibration across every condition.",
+        locator: { notePath: "Papers/vance2024clarity.md", lineStart: 15 },
+      },
+      { title: "Cognitive Clarity in Complex Decisions", citekey: "vance2024clarity", zotero: { parentKey: "PARNT001", attachmentKey: "PDFATT01" } }
+    );
+    const lastOpened = env.log.openedFiles[env.log.openedFiles.length - 1];
+    assert.ok(lastOpened && lastOpened.path.endsWith("Findings [CHILD001].md"), `Expected individual .md opened, got ${lastOpened?.path}`);
+    assert.ok(!env.files.get(lastOpened.path)._content.includes("ZF_NOTE_META"));
+    // Verify user edits in extracted individual note are never overwritten on re-open
+    const extractedFile = env.files.get(lastOpened.path);
+    extractedFile._content += "\nMy personal synthesis reflection.\n";
+    await plugin.openNoteAtAtom(
+      {
+        verbatimQuote: "Verified provenance cues improved calibration across every condition.",
+        locator: { notePath: "Papers/vance2024clarity.md", lineStart: 15 },
+      },
+      { title: "Cognitive Clarity in Complex Decisions", citekey: "vance2024clarity", zotero: { parentKey: "PARNT001", attachmentKey: "PDFATT01" } }
+    );
+    assert.ok(env.files.get(lastOpened.path)._content.includes("My personal synthesis reflection."));
 
     // 9. Cleanly closes listeners on onClose and unregisters from __researcherSuiteRegistry on onunload
     await view.onClose();

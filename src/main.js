@@ -45,6 +45,8 @@ const DEFAULT_SETTINGS = {
   enableZotFlowIdb: true,
   enableZoteroLocalApi: true,
   preferZotFlowLinks: true,
+  noteOpenMode: "individual",
+  individualNotesFolder: "_Constellation_Exports/Individual_Notes",
   outputFolder: "_Constellation_Exports",
   objectivesFolder: "_Research_Objectives",
   muralTheme: "auto",
@@ -550,6 +552,126 @@ class ConstellationDisciplinePresetModal extends Modal {
 
     const footer = contentEl.createDiv({ cls: "tct-header-group" });
     footer.createEl("button", { cls: "tct-btn", text: "Close" }).addEventListener("click", () => this.close());
+  }
+}
+
+class IndividualNotePickerModal extends Modal {
+  constructor(app, plugin, { source, sourcePath, rawMarkdown, parsed }) {
+    super(app);
+    this.plugin = plugin;
+    this.source = source;
+    this.sourcePath = sourcePath;
+    this.rawMarkdown = rawMarkdown;
+    this.parsed = parsed;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.modalEl?.addClass("tct-modal");
+    const parsed = this.parsed;
+    contentEl.createEl("h3", { text: `📑 Individual Notes — ${parsed.displayAuthorYear}` });
+    contentEl.createEl("p", {
+      cls: "setting-item-description",
+      text: `${parsed.title} · Multi-note ZotFlow file (${parsed.childNotes.length} child note${parsed.childNotes.length === 1 ? "" : "s"}, ${parsed.annotations.length} PDF annotation${parsed.annotations.length === 1 ? "" : "s"}). Pick any item to open as a clean standalone .md note (original ZotFlow file stays untouched).`,
+    });
+
+    const folder = this.plugin.getIndividualNotesFolder();
+    const list = contentEl.createDiv({ cls: "tct-picker-list" });
+
+    if (parsed.childNotes.length) {
+      list.createDiv({ cls: "tct-picker-section-label", text: `Child Notes (${parsed.childNotes.length})` });
+      for (const cn of parsed.childNotes) {
+        const preview = Core.buildExtractedIndividualNote({
+          rawMarkdown: this.rawMarkdown,
+          sourcePath: this.sourcePath,
+          source: this.source,
+          blockKey: cn.key,
+          blockKind: "child-note",
+          preferZotFlow: Boolean(this.plugin.settings.preferZotFlowLinks && this.plugin.isZotFlowPluginInstalled()),
+          individualNotesFolder: folder,
+        });
+        const exists = preview.matched && this.app.vault.getAbstractFileByPath(normalizePath(preview.filePath)) instanceof TFile;
+        const row = list.createDiv({ cls: "tct-clickable-row" });
+        const head = row.createDiv({ cls: "tct-header-group" });
+        head.createEl("strong", { text: `📝 ${cn.title}` });
+        head.createSpan({ cls: "tct-pill", text: cn.key });
+        if (exists) head.createSpan({ cls: "tct-pill is-good", text: "✓ Individual .md Ready" });
+        row.createSpan({
+          cls: "setting-item-description",
+          text: `~${cn.wordCount.toLocaleString()} words · lines ${cn.lineStart}–${cn.lineEnd} · clean scrubbed Markdown`,
+        });
+        row.addEventListener("click", async () => {
+          this.close();
+          if (preview.matched) {
+            await this.plugin.openOrCreateIndividualNote(preview);
+          }
+        });
+      }
+    }
+
+    if (parsed.annotations.length) {
+      list.createDiv({ cls: "tct-picker-section-label", text: `PDF Annotations (${parsed.annotations.length})` });
+      const digestRow = list.createDiv({ cls: "tct-clickable-row" });
+      const dHead = digestRow.createDiv({ cls: "tct-header-group" });
+      dHead.createEl("strong", { text: `🗒️ Clean PDF Annotations Digest (${parsed.annotations.length} highlights)` });
+      digestRow.createSpan({
+        cls: "setting-item-description",
+        text: "Opens a single clean, comment-free Markdown digest of all PDF highlights with direct page jump links.",
+      });
+      digestRow.addEventListener("click", async () => {
+        this.close();
+        const digest = Core.buildExtractedAnnotationsDigestNote({
+          rawMarkdown: this.rawMarkdown,
+          sourcePath: this.sourcePath,
+          source: this.source,
+          preferZotFlow: Boolean(this.plugin.settings.preferZotFlowLinks && this.plugin.isZotFlowPluginInstalled()),
+          individualNotesFolder: folder,
+        });
+        if (digest.matched) await this.plugin.openOrCreateIndividualNote(digest);
+      });
+    }
+
+    const footer = contentEl.createDiv({ cls: "tct-header-group" });
+    if (parsed.childNotes.length > 1) {
+      const splitBtn = footer.createEl("button", {
+        cls: "tct-btn is-primary",
+        text: `✨ Extract All ${parsed.childNotes.length} Child Notes (.md)`,
+      });
+      splitBtn.addEventListener("click", async () => {
+        this.close();
+        let created = 0;
+        let firstOpened = null;
+        for (const cn of parsed.childNotes) {
+          const ex = Core.buildExtractedIndividualNote({
+            rawMarkdown: this.rawMarkdown,
+            sourcePath: this.sourcePath,
+            source: this.source,
+            blockKey: cn.key,
+            blockKind: "child-note",
+            preferZotFlow: Boolean(this.plugin.settings.preferZotFlowLinks && this.plugin.isZotFlowPluginInstalled()),
+            individualNotesFolder: folder,
+          });
+          if (!ex.matched) continue;
+          const res = await this.plugin.materializeIndividualNoteFile(ex);
+          if (res.created) created++;
+          if (!firstOpened) firstOpened = res.file;
+        }
+        new Notice(`Ready: ${parsed.childNotes.length} individual note(s) in ${folder} (${created} newly extracted).`);
+        if (firstOpened instanceof TFile) {
+          const leaf = this.app.workspace.getLeaf("tab");
+          await leaf.openFile(firstOpened);
+        }
+      });
+    }
+
+    const fullBtn = footer.createEl("button", { cls: "tct-btn", text: "📜 Open Full Source File" });
+    fullBtn.addEventListener("click", async () => {
+      this.close();
+      await this.plugin.openVaultPath(this.sourcePath);
+    });
+
+    const closeBtn = footer.createEl("button", { cls: "tct-btn", text: "Close" });
+    closeBtn.addEventListener("click", () => this.close());
   }
 }
 
@@ -2009,8 +2131,13 @@ class ConstellationView extends ItemView {
     }
     if (atom.locator?.notePath) {
       const noteBtn = actions.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📝 Open Note" });
-      setObsTip(noteBtn, `Open ${atom.locator.notePath}${atom.locator.lineStart ? ` at line ${atom.locator.lineStart}` : ""} (auto-creates bundled Starter Demo note if missing)`);
-      noteBtn.addEventListener("click", () => this.plugin.openNoteAtAtom(atom));
+      setObsTip(
+        noteBtn,
+        this.plugin.settings.noteOpenMode !== "full"
+          ? `Open clean individual note for this passage (auto-extracts child notes from monolithic ZotFlow files without touching the original)`
+          : `Open ${atom.locator.notePath}${atom.locator.lineStart ? ` at line ${atom.locator.lineStart}` : ""}`
+      );
+      noteBtn.addEventListener("click", () => this.plugin.openNoteAtAtom(atom, source));
     }
   }
 
@@ -2117,7 +2244,13 @@ class ConstellationView extends ItemView {
         const acts = info.createDiv({ cls: "tct-card-actions" });
         if (s.obsidian?.primaryNotePath) {
           const b = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📝 Open Note" });
-          b.addEventListener("click", () => this.plugin.openVaultPath(s.obsidian.primaryNotePath));
+          setObsTip(
+            b,
+            this.plugin.settings.noteOpenMode !== "full"
+              ? "Open individual note (or pick a single child note if this is a multi-note ZotFlow export)"
+              : `Open ${s.obsidian.primaryNotePath}`
+          );
+          b.addEventListener("click", () => this.plugin.openPaperNoteSmart(s));
         }
         if (s.zotero?.parentKey) {
           const b = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📚 Open in Zotero" });
@@ -2454,6 +2587,30 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
       .addToggle((t) =>
         t.setValue(this.plugin.settings.enableZoteroLocalApi).onChange(async (v) => {
           this.plugin.settings.enableZoteroLocalApi = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Multi-note Literature Open Mode")
+      .setDesc("When clicking Open Note on a monolithic ZotFlow file containing multiple concatenated child notes/annotations, automatically extract & open a clean individual .md file instead of the full multi-note dump (original ZotFlow file stays untouched; extracted files are skipped on re-scan so zero double-counting occurs).")
+      .addDropdown((d) =>
+        d
+          .addOption("individual", "Individual Extracted .md Note (Recommended)")
+          .addOption("full", "Always Open Full Source Note")
+          .setValue(this.plugin.settings.noteOpenMode || "individual")
+          .onChange(async (v) => {
+            this.plugin.settings.noteOpenMode = v === "full" ? "full" : "individual";
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Individual Extracted Notes Folder")
+      .setDesc("Vault folder where clean standalone child notes extracted from monolithic ZotFlow files are stored.")
+      .addText((t) =>
+        t.setValue(this.plugin.settings.individualNotesFolder || "_Constellation_Exports/Individual_Notes").onChange(async (v) => {
+          this.plugin.settings.individualNotesFolder = v.trim() || "_Constellation_Exports/Individual_Notes";
           await this.plugin.saveSettings();
         })
       );
@@ -3358,7 +3515,7 @@ class TaxonomyConstellationPlugin extends Plugin {
       const openNoteBtn = row.createEl("button", { cls: "tct-btn is-primary", text: "📝 Create & Open Demo Note" });
       openNoteBtn.addEventListener("click", async () => {
         modal.close();
-        if (atom) await this.openNoteAtAtom(atom);
+        if (atom) await this.openNoteAtAtom(atom, source);
         else await this.openVaultPath(notePath);
       });
     }
@@ -3380,16 +3537,47 @@ class TaxonomyConstellationPlugin extends Plugin {
     return Boolean(plugins.zotflow);
   }
 
-  translateZotFlowUriToZotero(uri, atom = null) {
+  translateZotFlowUriToZotero(uri, atom = null, source = null) {
     const raw = String(uri || "").trim();
     if (!/^obsidian:\/\/zotflow\b/i.test(raw)) return raw;
     try {
       const parsed = new URL(raw);
+      const type = String(parsed.searchParams.get("type") || "").toLowerCase();
       const key = parsed.searchParams.get("key") || parsed.searchParams.get("attachment") || "";
-      const annotation = parsed.searchParams.get("annotation") || "";
+      let annotation = parsed.searchParams.get("annotation") || "";
+      const navRaw = parsed.searchParams.get("navigation") || "";
+      if (!annotation && navRaw) {
+        try {
+          const nav = JSON.parse(navRaw);
+          if (nav && nav.annotationID) annotation = String(nav.annotationID);
+        } catch (_) {}
+      }
       const page = parsed.searchParams.get("page") || atom?.pageLabel || "";
-      const libID = parsed.searchParams.get("libraryID") || "";
-      const libPrefix = libID && libID !== "1" ? `groups/${encodeURIComponent(libID)}` : "library";
+      const libPrefix =
+        source?.zotero?.libPath ||
+        (source?.zotero?.libraryType === "groups" && source?.zotero?.libraryId
+          ? `groups/${encodeURIComponent(source.zotero.libraryId)}`
+          : "library");
+
+      if (type === "open-note" && key) {
+        return `zotero://select/${libPrefix}/items/${encodeURIComponent(key)}`;
+      }
+      if (type === "open-annotation" && key) {
+        const annKey = annotation || key;
+        const attKey =
+          atom?.locator?.zoteroAttachmentKey ||
+          atom?.backlinks?.zoteroAttachmentKey ||
+          source?.zotero?.attachmentKey ||
+          (Array.isArray(source?.zotero?.pdfAttachmentKeys) ? source.zotero.pdfAttachmentKeys[0] : "") ||
+          "";
+        if (attKey) {
+          const params = [];
+          if (page) params.push(`page=${encodeURIComponent(String(page))}`);
+          params.push(`annotation=${encodeURIComponent(annKey)}`);
+          return `zotero://open-pdf/${libPrefix}/items/${encodeURIComponent(attKey)}?${params.join("&")}`;
+        }
+        return `zotero://select/${libPrefix}/items/${encodeURIComponent(source?.zotero?.parentKey || annKey)}`;
+      }
       if (key) {
         const params = [];
         if (page) params.push(`page=${encodeURIComponent(String(page))}`);
@@ -3407,10 +3595,15 @@ class TaxonomyConstellationPlugin extends Plugin {
     const zotUri = String(atom.backlinks.zoteroPdfUri || "").trim();
     if (this.settings.preferZotFlowLinks && zfInstalled && zfUri) return zfUri;
     if (zotUri) return zotUri;
-    if (zfUri) return zfInstalled ? zfUri : this.translateZotFlowUriToZotero(zfUri, atom);
-    if (source?.zotero?.attachmentKey) {
+    if (zfUri) return zfInstalled ? zfUri : this.translateZotFlowUriToZotero(zfUri, atom, source);
+    const fallbackAtt =
+      source?.zotero?.attachmentKey ||
+      (Array.isArray(source?.zotero?.pdfAttachmentKeys) ? source.zotero.pdfAttachmentKeys[0] : "") ||
+      "";
+    if (fallbackAtt) {
+      const libPrefix = source?.zotero?.libPath || "library";
       const pagePart = atom.pageLabel ? `?page=${encodeURIComponent(String(atom.pageLabel))}` : "";
-      return `zotero://open-pdf/library/items/${encodeURIComponent(source.zotero.attachmentKey)}${pagePart}`;
+      return `zotero://open-pdf/${libPrefix}/items/${encodeURIComponent(fallbackAtt)}${pagePart}`;
     }
     return "";
   }
@@ -3422,7 +3615,9 @@ class TaxonomyConstellationPlugin extends Plugin {
     }
     let finalUri = String(uri || "").trim();
     if (/^obsidian:\/\/zotflow\b/i.test(finalUri) && !this.isZotFlowPluginInstalled()) {
-      finalUri = opts?.atom?.backlinks?.zoteroPdfUri || this.translateZotFlowUriToZotero(finalUri, opts?.atom);
+      finalUri =
+        opts?.atom?.backlinks?.zoteroPdfUri ||
+        this.translateZotFlowUriToZotero(finalUri, opts?.atom, opts?.source);
       if (!finalUri) {
         new Notice("ZotFlow is not enabled in this vault and no Zotero PDF link was found on this passage.");
         return;
@@ -3430,6 +3625,115 @@ class TaxonomyConstellationPlugin extends Plugin {
     }
     const win = typeof window !== "undefined" ? window : null;
     if (win && typeof win.open === "function" && finalUri) win.open(finalUri, "_blank");
+  }
+
+  getIndividualNotesFolder() {
+    const raw = String(this.settings.individualNotesFolder || "").trim();
+    if (raw) return normalizePath(raw);
+    const out = String(this.settings.outputFolder || "_Constellation_Exports").trim() || "_Constellation_Exports";
+    return normalizePath(`${out}/Individual_Notes`);
+  }
+
+  async materializeIndividualNoteFile(extracted) {
+    const cleanPath = normalizePath(extracted.filePath);
+    let existing = this.app.vault.getAbstractFileByPath(cleanPath);
+    if (existing instanceof TFile) {
+      return { file: existing, created: false };
+    }
+    if (extracted.folderPath) {
+      await this.ensureFolder(extracted.folderPath);
+    }
+    const createdFile = await this.app.vault.create(cleanPath, extracted.markdownContent);
+    return { file: createdFile, created: true };
+  }
+
+  async openOrCreateIndividualNote(extracted, { focusQuote = "" } = {}) {
+    if (!extracted || !extracted.matched || !extracted.filePath) return false;
+    const { file, created } = await this.materializeIndividualNoteFile(extracted);
+    if (!(file instanceof TFile)) return false;
+
+    let targetLine = 0;
+    try {
+      const content = await this.app.vault.cachedRead(file);
+      const lines = content.split(/\r?\n/);
+      // Jump past YAML frontmatter by default
+      if (lines[0] === "---") {
+        const endFm = lines.indexOf("---", 1);
+        if (endFm > 0) targetLine = Math.min(lines.length - 1, endFm + 2);
+      }
+      const needle = String(focusQuote || extracted.targetQuote || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 44)
+        .toLowerCase();
+      if (needle.length >= 12) {
+        const hitIdx = lines.findIndex((ln, idx) => idx >= targetLine && ln.toLowerCase().includes(needle));
+        if (hitIdx >= 0) targetLine = hitIdx;
+      }
+    } catch (_) {}
+
+    if (created) {
+      new Notice(`Opened individual note: ${extracted.fileName}`);
+    }
+    const leaf = this.app.workspace.getLeaf("tab");
+    await leaf.openFile(file, { eState: { line: targetLine } });
+    return true;
+  }
+
+  async openPaperNoteSmart(source) {
+    const filePath = source?.obsidian?.primaryNotePath || "";
+    if (!filePath) return;
+    let f = this.app.vault.getAbstractFileByPath(filePath);
+    if (!(f instanceof TFile)) {
+      const mat = await this.materializeDemoNoteIfNeeded(filePath);
+      f = mat.file;
+    }
+    if (!(f instanceof TFile)) {
+      new Notice(`File not found in vault: ${filePath}`);
+      return;
+    }
+    if (this.settings.noteOpenMode !== "full") {
+      try {
+        const rawText = await this.app.vault.cachedRead(f);
+        if (Core.isMonolithicMultiNote(rawText)) {
+          const parsed = Core.parseZotFlowIndividualBlocks(rawText, {
+            title: source?.title,
+            citekey: source?.citekey,
+            authors: source?.authors,
+            year: source?.year,
+            zoteroParentKey: source?.zotero?.parentKey,
+            pdfAttachmentKey: source?.zotero?.attachmentKey || source?.zotero?.pdfAttachmentKeys?.[0] || "",
+            preferZotFlow: Boolean(this.settings.preferZotFlowLinks && this.isZotFlowPluginInstalled()),
+          });
+          if (parsed.isMonolithic && (parsed.childNotes.length > 0 || parsed.annotations.length > 0)) {
+            if (parsed.childNotes.length === 1 && parsed.annotations.length === 0) {
+              const ex = Core.buildExtractedIndividualNote({
+                rawMarkdown: rawText,
+                sourcePath: filePath,
+                source,
+                blockKey: parsed.childNotes[0].key,
+                blockKind: "child-note",
+                preferZotFlow: Boolean(this.settings.preferZotFlowLinks && this.isZotFlowPluginInstalled()),
+                individualNotesFolder: this.getIndividualNotesFolder(),
+              });
+              if (ex.matched) {
+                await this.openOrCreateIndividualNote(ex);
+                return;
+              }
+            }
+            new IndividualNotePickerModal(this.app, this, {
+              source,
+              sourcePath: filePath,
+              rawMarkdown: rawText,
+              parsed,
+            }).open();
+            return;
+          }
+        }
+      } catch (_) {}
+    }
+    const leaf = this.app.workspace.getLeaf("tab");
+    await leaf.openFile(f);
   }
 
   async openVaultPath(filePath) {
@@ -3446,7 +3750,7 @@ class TaxonomyConstellationPlugin extends Plugin {
     }
   }
 
-  async openNoteAtAtom(atom) {
+  async openNoteAtAtom(atom, source = null) {
     if (!atom || !atom.locator || !atom.locator.notePath) return;
     let f = this.app.vault.getAbstractFileByPath(atom.locator.notePath);
     if (!(f instanceof TFile)) {
@@ -3460,6 +3764,20 @@ class TaxonomyConstellationPlugin extends Plugin {
     let targetLine = Math.max(0, (atom.locator.lineStart || 1) - 1);
     try {
       const rawText = await this.app.vault.cachedRead(f);
+      if (this.settings.noteOpenMode !== "full" && Core.isMonolithicMultiNote(rawText)) {
+        const extracted = Core.buildExtractedIndividualNote({
+          rawMarkdown: rawText,
+          sourcePath: atom.locator.notePath,
+          atom,
+          source,
+          preferZotFlow: Boolean(this.settings.preferZotFlowLinks && this.isZotFlowPluginInstalled()),
+          individualNotesFolder: this.getIndividualNotesFolder(),
+        });
+        if (extracted.matched) {
+          const opened = await this.openOrCreateIndividualNote(extracted, { focusQuote: atom.verbatimQuote });
+          if (opened) return;
+        }
+      }
       const lines = rawText.split(/\r?\n/);
       const needle = String(atom.verbatimQuote || "").replace(/\s+/g, " ").trim().slice(0, 48).toLowerCase();
       if (needle.length >= 14) {
@@ -3630,8 +3948,15 @@ class TaxonomyConstellationPlugin extends Plugin {
   async ensureFolder(folderPath) {
     const clean = normalizePath(folderPath);
     if (!clean) return;
-    if (!this.app.vault.getAbstractFileByPath(clean)) {
-      await this.app.vault.createFolder(clean);
+    const parts = clean.split("/").filter(Boolean);
+    let cur = "";
+    for (const part of parts) {
+      cur = cur ? `${cur}/${part}` : part;
+      if (!this.app.vault.getAbstractFileByPath(cur)) {
+        try {
+          await this.app.vault.createFolder(cur);
+        } catch (_) {}
+      }
     }
   }
 

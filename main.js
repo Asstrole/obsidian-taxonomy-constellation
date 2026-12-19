@@ -6731,8 +6731,16 @@ const ConstellationCore = (() => {
     const vaultName = String(opts.vaultName || meta.vaultName || "Vault");
 
     const { fm } = parseYamlFrontmatter(src);
-    if (fm.tpt_schema === "tpt-batch-report-v1" || fm.tpt_visual_book === true) {
-      return { source: null, atoms: [], skippedReason: fm.tpt_schema || "visual-book" };
+    if (
+      fm.tpt_schema === "tpt-batch-report-v1" ||
+      fm.tpt_visual_book === true ||
+      fm.constellation_extracted_child === true
+    ) {
+      return {
+        source: null,
+        atoms: [],
+        skippedReason: fm.constellation_extracted_child === true ? "extracted-child-note" : fm.tpt_schema || "visual-book",
+      };
     }
 
     const baseName = notePathNoExt.split("/").pop() || "Untitled";
@@ -6744,13 +6752,30 @@ const ConstellationCore = (() => {
     const doi = normalizeDoi(fm.doi || fm.DOI || meta.doi || "");
     const title = String(fm.title || meta.title || baseName.replace(/^@/, "")).trim();
     const year = parseYearLoose(fm.year || fm.date || meta.year || citekey || title);
-    const authors = parseAuthorsList(fm.authors || fm.author || meta.authors);
+    const authors = parseAuthorsList(fm.authors || fm.author || fm.creators || fm.creator || meta.authors);
     const venue = String(fm.venue || fm.journal || fm.publication || fm.publicationTitle || meta.venue || "").trim();
     const zotParentKey = String(fm.zotero_key || fm["zotero-key"] || fm.zoteroKey || meta.zoteroParentKey || "")
       .trim()
       .toUpperCase();
     const zotGroupId = String(fm.zotero_group_id || meta.zoteroGroupId || "").trim();
     const libPath = zotGroupId ? `groups/${zotGroupId}` : "library";
+
+    const initialPdfKeys = [];
+    if (fm.pdf_key) initialPdfKeys.push(String(fm.pdf_key).toUpperCase());
+    // Capture ZotFlow & Zotero PDF attachment keys declared in the note (e.g. ## Attachments)
+    {
+      const zfPdfAttRe = /\[[^\]]*\.pdf[^\]]*\]\(obsidian:\/\/zotflow\?(?:[^)]*&)?type=open-attachment[^)]*&key=([A-Za-z0-9]{8})/gi;
+      let am;
+      while ((am = zfPdfAttRe.exec(src)) !== null) {
+        const k = am[1].toUpperCase();
+        if (!initialPdfKeys.includes(k)) initialPdfKeys.push(k);
+      }
+      const zotPdfRe = /zotero:\/\/open-pdf\/(?:library|groups\/\d+)\/items\/([A-Za-z0-9]{8})/gi;
+      while ((am = zotPdfRe.exec(src)) !== null) {
+        const k = am[1].toUpperCase();
+        if (!initialPdfKeys.includes(k)) initialPdfKeys.push(k);
+      }
+    }
 
     const rawSource = {
       doi,
@@ -6762,10 +6787,11 @@ const ConstellationCore = (() => {
       pubStage: inferPubStage(venue, doi, fm.pubStage),
       zotero: {
         libraryType: zotGroupId ? "groups" : "users",
-        libraryId: String(fm.zotero_library_id || meta.zoteroLibraryId || (zotGroupId || "0")),
+        libraryId: String(fm.zotero_library_id || fm["library-id"] || meta.zoteroLibraryId || (zotGroupId || "0")),
         libPath,
         parentKey: zotParentKey,
-        pdfAttachmentKeys: fm.pdf_key ? [String(fm.pdf_key).toUpperCase()] : [],
+        attachmentKey: initialPdfKeys[0] || "",
+        pdfAttachmentKeys: initialPdfKeys,
         summaryNoteKeys: [],
       },
       obsidian: {
@@ -6827,6 +6853,8 @@ const ConstellationCore = (() => {
         .trim();
       if (!cleanQuote || cleanQuote.length < 4) return;
       if (cleanQuote === "●") return;
+      // Reject pure-numeric/punctuation footnote chips (e.g. NotebookLM "2930", "5758", "72...")
+      if (!/[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF\u4E00-\u9FFF]/.test(cleanQuote)) return;
 
       const normQuoteKey = normalizeKey(cleanQuote);
       if (normQuoteKey.length < 4) return;
@@ -6852,15 +6880,21 @@ const ConstellationCore = (() => {
         : `[[${notePathNoExt}|${dispLabel}]]`;
       const obsidianLineUri = makeObsidianLineUri(vaultName, notePath, lineStart);
 
+      const effectiveAttKey =
+        zoteroAttachmentKey ||
+        (zoteroAnnotationKey && rawSource.zotero.pdfAttachmentKeys.length ? rawSource.zotero.pdfAttachmentKeys[0] : "");
       let resolvedZotPdf = zoteroPdfUri;
-      if (!resolvedZotPdf && zoteroAttachmentKey) {
+      if (!resolvedZotPdf && effectiveAttKey) {
         const pgParam = pageLabel && /^\d+$/.test(pageLabel) ? `page=${pageLabel}` : "page=1";
-        resolvedZotPdf = `zotero://open-pdf/${libPath}/items/${zoteroAttachmentKey}?${pgParam}${
+        resolvedZotPdf = `zotero://open-pdf/${libPath}/items/${effectiveAttKey}?${pgParam}${
           zoteroAnnotationKey ? `&annotation=${zoteroAnnotationKey}` : ""
         }`;
       }
-      if (zoteroAttachmentKey && !rawSource.zotero.pdfAttachmentKeys.includes(zoteroAttachmentKey)) {
-        rawSource.zotero.pdfAttachmentKeys.push(zoteroAttachmentKey);
+      if (effectiveAttKey && !rawSource.zotero.pdfAttachmentKeys.includes(effectiveAttKey)) {
+        rawSource.zotero.pdfAttachmentKeys.push(effectiveAttKey);
+      }
+      if (effectiveAttKey && !rawSource.zotero.attachmentKey) {
+        rawSource.zotero.attachmentKey = effectiveAttKey;
       }
 
       atoms.push({
@@ -6886,7 +6920,7 @@ const ConstellationCore = (() => {
           pageIndex: pageLabel && /^\d+$/.test(pageLabel) ? Math.max(0, Number(pageLabel) - 1) : null,
           pageLabel: String(pageLabel || "").trim(),
           zoteroAnnotationKey: String(zoteroAnnotationKey || "").trim(),
-          zoteroAttachmentKey: String(zoteroAttachmentKey || "").trim(),
+          zoteroAttachmentKey: String(effectiveAttKey || "").trim(),
           sortIndex: "",
           rects: Array.isArray(rects) ? rects : [],
           notePath,
@@ -7176,6 +7210,21 @@ const ConstellationCore = (() => {
       } else {
         const rgba = parseColorRgba(rawColorOrClass);
         slotObj = matchColorToSlot(rawColorOrClass, "", slots);
+        // Reject DarkReader / Zotero dark-mode paste wrapper backgrounds & neutral dark-mode body text
+        if (/var\(\s*--darkreader/i.test(String(rawColorOrClass || "")) || /var\(\s*--darkreader/i.test(String(rawAttrs || ""))) {
+          return;
+        }
+        if (kind === "bg" && /(?:none|transparent|rgb\(\s*29\s*,\s*31\s*,\s*33\s*\)|#1d1f21|#181a1b)/i.test(String(rawColorOrClass || ""))) {
+          return;
+        }
+        if (
+          kind === "text" &&
+          slotObj &&
+          String(slotObj.num) === "8" &&
+          /(?:background-color:\s*(?:none|rgb\(\s*29\s*,\s*31\s*,\s*33\s*\)|var\(\s*--darkreader))/i.test(fullLine)
+        ) {
+          return;
+        }
         // Reject combined paste-noise spans carrying opaque neutral background-color + dark text color
         if (kind === "text" && /background-color\s*:\s*(?:rgb\(\s*25[0-5]\s*,\s*25[0-5]\s*,\s*25[0-5]\s*\)|#ffffff\b|white\b)/i.test(rawAttrs || "")) {
           return;
@@ -8100,6 +8149,7 @@ const ConstellationCore = (() => {
             libraryId: String((s.zotero && s.zotero.libraryId) || "0"),
             libPath: (s.zotero && s.zotero.libPath) || "library",
             parentKey: (s.zotero && s.zotero.parentKey) || "",
+            attachmentKey: (s.zotero && (s.zotero.attachmentKey || (s.zotero.pdfAttachmentKeys && s.zotero.pdfAttachmentKeys[0]))) || "",
             pdfAttachmentKeys: [...((s.zotero && s.zotero.pdfAttachmentKeys) || [])],
             summaryNoteKeys: [...((s.zotero && s.zotero.summaryNoteKeys) || [])],
           },
@@ -15735,6 +15785,586 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     return parts.join("");
   }
 
+  // ── ZotFlow Monolithic Multi-Note Detection & Individual .md Extraction ───
+
+  function sanitizeNoteFileSegment(str, maxLen = 58) {
+    const cleaned = String(str || "")
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ")
+      .replace(/[“”"'‘’`]/g, "")
+      .replace(/[\\/:*?"<>|#^\[\]]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^\.+|\.+$/g, "")
+      .trim();
+    const out = cleaned.slice(0, maxLen).trim().replace(/[.,;:\-–—(\[]+$/, "").trim();
+    return out || "Note";
+  }
+
+  function decodeHtmlEntitiesFull(str) {
+    return unescapeHtml(String(str || ""))
+      .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+        const cp = parseInt(hex, 16);
+        return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
+      })
+      .replace(/&#(\d+);/g, (_, dec) => {
+        const cp = parseInt(dec, 10);
+        return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
+      })
+      .replace(/\u00A0/g, " ");
+  }
+
+  function buildZoteroPdfUriFromParts({ pdfAttachmentKey = "", pageLabel = "", annotationKey = "", libPath = "library" } = {}) {
+    const att = String(pdfAttachmentKey || "").trim().toUpperCase();
+    if (!att) return "";
+    const params = [];
+    const pg = String(pageLabel || "").trim();
+    if (pg) params.push(`page=${encodeURIComponent(pg)}`);
+    const ann = String(annotationKey || "").trim().toUpperCase();
+    if (ann) params.push(`annotation=${encodeURIComponent(ann)}`);
+    return `zotero://open-pdf/${libPath || "library"}/items/${encodeURIComponent(att)}${params.length ? `?${params.join("&")}` : ""}`;
+  }
+
+  function scrubZotFlowHtmlToCleanMarkdown(rawBody, { pdfAttachmentKey = "", zoteroParentKey = "", libPath = "library", preferZotFlow = false } = {}) {
+    let text = String(rawBody || "").replace(/\r\n?/g, "\n");
+
+    // 1. Remove ZotFlow marker & giant percent-encoded metadata HTML comments completely
+    text = text.replace(/<!--\s*ZF_(?:NOTE|ANNO)_(?:BEG|END)_[A-Za-z0-9_-]+\s*-->/gi, "");
+    text = text.replace(/<!--\s*ZF_NOTE_META[\s\S]*?-->/gi, "");
+
+    // 2. Drop DarkReader inline-citation superscript chips from NotebookLM pastes (e.g. "2930", "1...", "89")
+    text = text.replace(
+      /\*{0,2}<span\b[^>]*style=["'][^"']*var\(\s*--darkreader-bg--v3-inline-citation[^"']*["'][^>]*>[\s\S]*?<\/span>\*{0,2}/gi,
+      ""
+    );
+
+    // 3. Replace Zotero/ZotFlow citation spans with clean compact citation links
+    text = text.replace(
+      /<span\b[^>]*class=["'][^"']*\bcitation\b[^"']*["'][^>]*>([\s\S]*?)<\/span>(?=\s|$|[.,;:\n<])/gi,
+      (full, inner) => {
+        const label = decodeHtmlEntitiesFull(stripTags(inner)).replace(/\s+/g, " ").trim();
+        if (!label) return "";
+        const pgM = /\bp(?:age|\.)?\s*([0-9ivxlcdm]+)/i.exec(label);
+        const pg = pgM ? pgM[1] : "";
+        const pdfUri = buildZoteroPdfUriFromParts({ pdfAttachmentKey, pageLabel: pg, libPath });
+        if (pdfUri && !preferZotFlow) return `[${label}](${pdfUri})`;
+        const hrefM = /href=["']([^"']+)["']/i.exec(inner);
+        if (preferZotFlow && hrefM) return `[${label}](${decodeHtmlEntitiesFull(hrefM[1])})`;
+        if (zoteroParentKey) return `[${label}](zotero://select/${libPath || "library"}/items/${encodeURIComponent(zoteroParentKey)})`;
+        return label;
+      }
+    );
+
+    // 4. Unwrap giant <span class="highlight|underline" data-annotation="..."> wrappers
+    text = text.replace(
+      /<span\b[^>]*class=["'][^"']*\b(?:highlight|underline)\b[^"']*["'][^>]*data-annotation=["']([^"']+)["'][^>]*>([\s\S]*?)<\/span>/gi,
+      (_, rawMeta, inner) => {
+        let annKey = "";
+        let pg = "";
+        try {
+          const parsed = JSON.parse(decodeURIComponent(rawMeta));
+          if (parsed && parsed.annotationKey) annKey = String(parsed.annotationKey);
+          if (parsed && parsed.pageLabel) pg = String(parsed.pageLabel);
+          else if (parsed?.citationItem?.locator) pg = String(parsed.citationItem.locator);
+        } catch (_) {}
+        let cleanedInner = inner.replace(
+          /<a\b[^>]*class=["'][^"']*\bzotflow-span-link\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi,
+          "$1"
+        );
+        const pdfUri = buildZoteroPdfUriFromParts({ pdfAttachmentKey, pageLabel: pg, annotationKey: annKey, libPath });
+        const suffix = pdfUri && pg && !/\(p\.\s*\d+\)/i.test(cleanedInner) ? ` [(p. ${pg})](${pdfUri})` : "";
+        return `${cleanedInner}${suffix}`;
+      }
+    );
+
+    // 5. Rewrite any remaining zotflow-span-link anchors cleanly
+    text = text.replace(
+      /<a\b[^>]*class=["'][^"']*\bzotflow-span-link\b[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi,
+      (_, href, inner) => {
+        const plain = decodeHtmlEntitiesFull(stripTags(inner)).trim();
+        if (plain.length > 140) return inner; // Never turn an entire multi-sentence passage into a single giant link
+        const decHref = decodeHtmlEntitiesFull(href);
+        if (!preferZotFlow && /^obsidian:\/\/zotflow\b/i.test(decHref)) {
+          const pgM = /\bp(?:age|\.)?\s*([0-9ivxlcdm]+)/i.exec(plain);
+          const annM = /annotationID%22%3A%22([A-Za-z0-9]+)/i.exec(decHref) || /[?&]key=([A-Za-z0-9]+)/i.exec(decHref);
+          const isOpenNote = /[?&]type=open-note\b/i.test(decHref);
+          if (isOpenNote && zoteroParentKey) {
+            return `[${plain}](zotero://select/${libPath || "library"}/items/${encodeURIComponent(zoteroParentKey)})`;
+          }
+          const pdfUri = buildZoteroPdfUriFromParts({
+            pdfAttachmentKey,
+            pageLabel: pgM ? pgM[1] : "",
+            annotationKey: annM ? annM[1] : "",
+            libPath,
+          });
+          if (pdfUri) return `[${plain}](${pdfUri})`;
+          return plain;
+        }
+        return `[${plain}](${decHref})`;
+      }
+    );
+
+    // 6. Strip DarkReader / Zotero dark-mode body-text neutral span wrappers (iterate for nested spans)
+    for (let pass = 0; pass < 6; pass++) {
+      const before = text;
+      // Unwrap neutral gray text (#7e8386 / rgb(126,131,134)) & dark-mode/none/DarkReader background spans
+      text = text.replace(
+        /<span\b[^>]*style=["']\s*(?:color:\s*(?:#7e8386|rgb\(\s*126\s*,\s*131\s*,\s*134\s*\))|background-color:\s*(?:none|transparent|rgb\(\s*29\s*,\s*31\s*,\s*33\s*\)|#1d1f21|#181a1b|var\(\s*--darkreader[^;"']*))\s*;?\s*["'][^>]*>([\s\S]*?)<\/span>/gi,
+        "$1"
+      );
+      text = text.replace(/<span\b[^>]*class=["']citation-item["'][^>]*>([\s\S]*?)<\/span>/gi, "$1");
+      if (text === before) break;
+    }
+
+    // 7. Convert basic HTML inline formatting tags & line breaks into crisp Markdown
+    text = text.replace(/<br\s*\/?>/gi, "\n");
+    text = text.replace(/<(?:strong|b)\b[^>]*>([\s\S]*?)<\/(?:strong|b)>/gi, "**$1**");
+    text = text.replace(/<(?:em|i)\b[^>]*>([\s\S]*?)<\/(?:em|i)>/gi, "*$1*");
+    // Remove empty bold/italic wrappers left behind after stripping DarkReader citation chips
+    text = text.replace(/\*{4,}/g, "").replace(/\*\*\s*\*\*/g, "");
+
+    // 8. Rewrite inline markdown links pointing to obsidian://zotflow when ZotFlow isn't preferred
+    if (!preferZotFlow) {
+      text = text.replace(/\[([^\]]+)\]\((obsidian:\/\/zotflow\?[^)]+)\)/gi, (full, label, uri) => {
+        const keyM = /[?&]key=([A-Za-z0-9]+)/i.exec(uri);
+        const typeM = /[?&]type=([a-z-]+)/i.exec(uri);
+        const type = typeM ? typeM[1].toLowerCase() : "";
+        if (type === "open-annotation" && keyM && pdfAttachmentKey) {
+          const pgM = /\bp(?:age|\.)?\s*([0-9ivxlcdm]+)/i.exec(label);
+          return `[${label}](${buildZoteroPdfUriFromParts({
+            pdfAttachmentKey,
+            pageLabel: pgM ? pgM[1] : "",
+            annotationKey: keyM[1],
+            libPath,
+          })})`;
+        }
+        if (type === "open-attachment" && keyM) {
+          return `[${label}](${buildZoteroPdfUriFromParts({ pdfAttachmentKey: keyM[1], libPath })})`;
+        }
+        if (type === "open-note" && keyM) {
+          return `[${label}](zotero://select/${libPath || "library"}/items/${encodeURIComponent(keyM[1])})`;
+        }
+        return full;
+      });
+    }
+
+    // 9. Unescape ZotFlow's backslash-escaped headings/blockquotes (\### -> ###, \> -> >) & HTML entities
+    text = decodeHtmlEntitiesFull(text);
+    text = text.replace(/^\\(#{1,6}\s+)/gm, "$1");
+    text = text.replace(/^\\(>\s*)/gm, "$1");
+
+    // 10. Clean whitespace without stripping intentional markdown indentation
+    text = text
+      .split("\n")
+      .map((ln) => ln.replace(/[ \t]+$/g, ""))
+      .join("\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+
+    return text;
+  }
+
+  function deriveBlockTitleFromMarkdown(cleanMd, fallback = "Child Note") {
+    const lines = String(cleanMd || "").split("\n");
+    for (const raw of lines) {
+      const stripped = stripTags(raw)
+        .replace(/^#+\s*/, "")
+        .replace(/^>+\s*/, "")
+        .replace(/\[\(p\.?\s*[0-9ivxlcdm]+\)\]\([^)]+\)/gi, "")
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+        .replace(/[*_`~]+/g, "")
+        .replace(/^[“"'\u201C\s]+|[”"'\u201D\s]+$/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!stripped || stripped.length < 3) continue;
+      if (/^source\s*:/i.test(stripped)) continue;
+      if (/^https?:\/\//i.test(stripped)) continue;
+      const seg = sanitizeNoteFileSegment(stripped, 56);
+      if (seg && seg.length >= 2) return seg;
+    }
+    return fallback;
+  }
+
+  function parseZotFlowIndividualBlocks(rawMarkdown, opts = {}) {
+    const src = String(rawMarkdown || "").replace(/\r\n?/g, "\n");
+    const { fm } = parseYamlFrontmatter(src);
+    const lines = src.split("\n");
+    const title = String(fm.title || opts.title || "Untitled").trim();
+    const citekey = String(fm.citekey || fm.citationKey || fm.citation_key || opts.citekey || "")
+      .replace(/^@/, "")
+      .trim();
+    const authors = parseAuthorsList(fm.authors || fm.author || fm.creators || fm.creator || opts.authors);
+    const year = parseYearLoose(fm.year || fm.date || opts.year || citekey || title);
+    const displayAuthorYear = formatDisplayAuthorYear(authors, year, title);
+    const zoteroParentKey = String(fm.zotero_key || fm["zotero-key"] || fm.zoteroKey || opts.zoteroParentKey || "")
+      .trim()
+      .toUpperCase();
+    const zotGroupId = String(fm.zotero_group_id || opts.zoteroGroupId || "").trim();
+    const libPath = zotGroupId ? `groups/${zotGroupId}` : "library";
+
+    let pdfAttachmentKey = String(fm.pdf_key || opts.pdfAttachmentKey || "").trim().toUpperCase();
+    if (!pdfAttachmentKey) {
+      const attM = /\[[^\]]*\.pdf[^\]]*\]\(obsidian:\/\/zotflow\?(?:[^)]*&)?type=open-attachment[^)]*&key=([A-Za-z0-9]{8})/i.exec(src);
+      if (attM) pdfAttachmentKey = attM[1].toUpperCase();
+      else {
+        const zotM = /zotero:\/\/open-pdf\/(?:library|groups\/\d+)\/items\/([A-Za-z0-9]{8})/i.exec(src);
+        if (zotM) pdfAttachmentKey = zotM[1].toUpperCase();
+      }
+    }
+
+    const preferZotFlow = Boolean(opts.preferZotFlow);
+    const childNotes = [];
+    const annotations = [];
+
+    // 1. Parse <!-- ZF_NOTE_BEG_<KEY> --> ... <!-- ZF_NOTE_END_<KEY> --> child notes
+    for (let i = 0; i < lines.length; i++) {
+      const begM = /^\s*<!--\s*ZF_NOTE_BEG_([A-Za-z0-9_-]+)\s*-->\s*$/i.exec(lines[i]);
+      if (!begM) continue;
+      const key = begM[1].toUpperCase();
+      const startLine = i + 1;
+      let endIdx = i + 1;
+      const bodyLines = [];
+      while (endIdx < lines.length) {
+        if (new RegExp(`^\\s*<!--\\s*ZF_NOTE_END_${key}\\s*-->\\s*$`, "i").test(lines[endIdx])) break;
+        bodyLines.push(lines[endIdx]);
+        endIdx++;
+      }
+      const rawBody = bodyLines.join("\n");
+      const cleanMarkdown = scrubZotFlowHtmlToCleanMarkdown(rawBody, {
+        pdfAttachmentKey,
+        zoteroParentKey,
+        libPath,
+        preferZotFlow,
+      });
+      const noteTitle = deriveBlockTitleFromMarkdown(cleanMarkdown, `Child Note ${childNotes.length + 1}`);
+      const words = cleanMarkdown.replace(/[#*_`>\[\]()]/g, " ").split(/\s+/).filter(Boolean).length;
+      childNotes.push({
+        kind: "child-note",
+        key,
+        title: noteTitle,
+        lineStart: startLine,
+        lineEnd: Math.min(lines.length, endIdx + 1),
+        wordCount: words,
+        cleanMarkdown,
+        pageLabel: "",
+        zoteroSelectUri: `zotero://select/${libPath}/items/${encodeURIComponent(key)}`,
+      });
+      i = endIdx;
+    }
+
+    // 2. Parse > [!zotflow-(highlight|underline|note)-#hex] ... ^<KEY> annotation callouts
+    for (let i = 0; i < lines.length; i++) {
+      const hdrM = /^>\s*\[!zotflow-(highlight|underline|note)-(#?[0-9a-f]{6})\][+-]?\s*(.*)$/i.exec(lines[i]);
+      if (!hdrM) continue;
+      const annoKind = hdrM[1].toLowerCase();
+      const hex = validHex(hdrM[2], "#FFD400");
+      const hdrRest = hdrM[3] || "";
+      const loc = extractInlineLocators(hdrRest);
+      let annoKey = String(loc.zoteroAnnotationKey || "").toUpperCase();
+      const qLines = [];
+      const cLines = [];
+      const tagsFound = [];
+      let j = i + 1;
+      while (j < lines.length && (/^>/.test(lines[j]) || /^\^[A-Za-z0-9_-]+\s*$/.test(lines[j]))) {
+        const blockIdM = /^\^([A-Za-z0-9_-]+)\s*$/.exec(lines[j]);
+        if (blockIdM) {
+          if (!annoKey) annoKey = blockIdM[1].toUpperCase();
+          j++;
+          break;
+        }
+        if (/^>\s*\[!/.test(lines[j])) break;
+        const body = lines[j].replace(/^>\s?/, "");
+        if (/^\s*<!--\s*ZF_ANNO_/.test(body)) {
+          j++;
+          continue;
+        }
+        if (/^>\s*/.test(body)) {
+          const q = body.replace(/^>\s?/, "").trim();
+          if (q) qLines.push(q);
+        } else if (/^\s*(?:#[A-Za-z0-9_/-]+\s*)+$/.test(body)) {
+          tagsFound.push(...body.trim().split(/\s+/));
+        } else if (body.trim()) {
+          cLines.push(body.trim());
+        }
+        j++;
+      }
+      if (!annoKey) annoKey = `A${i + 1}`;
+      const quote = decodeHtmlEntitiesFull(qLines.join("\n")).trim();
+      const comment = decodeHtmlEntitiesFull(cLines.join("\n")).trim();
+      const pageLabel = loc.pageLabel || "";
+      const firstTag = tagsFound.length ? tagsFound[0].replace(/^#/, "").replace(/_/g, " ") : "";
+      const leadWords = stripTags(quote)
+        .replace(/[*_`~#>\[\]()]+/g, " ")
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 6)
+        .join(" ");
+      const baseTitle = firstTag || leadWords || `Annotation ${annotations.length + 1}`;
+      const annoTitle = sanitizeNoteFileSegment(pageLabel ? `p. ${pageLabel} — ${baseTitle}` : baseTitle, 56);
+      const zoteroPdfUri =
+        loc.zoteroPdfUri ||
+        buildZoteroPdfUriFromParts({
+          pdfAttachmentKey: loc.zoteroAttachmentKey || pdfAttachmentKey,
+          pageLabel,
+          annotationKey: annoKey,
+          libPath,
+        });
+
+      annotations.push({
+        kind: "annotation",
+        annoKind,
+        key: annoKey,
+        title: annoTitle,
+        hex,
+        pageLabel,
+        lineStart: i + 1,
+        lineEnd: j,
+        quote,
+        comment,
+        tags: tagsFound,
+        zotflowUri: loc.zotflowUri || "",
+        zoteroPdfUri,
+      });
+      i = j - 1;
+    }
+
+    const isMonolithic = childNotes.length >= 1 || annotations.length >= 4;
+    return {
+      isMonolithic,
+      title,
+      citekey,
+      authors,
+      year,
+      displayAuthorYear,
+      zoteroParentKey,
+      libPath,
+      pdfAttachmentKey,
+      childNotes,
+      annotations,
+      allBlocks: [...childNotes, ...annotations],
+    };
+  }
+
+  function isMonolithicMultiNote(rawMarkdown) {
+    const s = String(rawMarkdown || "");
+    if (/<!--\s*ZF_NOTE_BEG_[A-Za-z0-9_-]+\s*-->/i.test(s)) return true;
+    const annoMatches = s.match(/^>\s*\[!zotflow-(?:highlight|underline|note)-/gim);
+    return Array.isArray(annoMatches) && annoMatches.length >= 4;
+  }
+
+  function buildExtractedIndividualNote({
+    rawMarkdown,
+    sourcePath,
+    atom = null,
+    source = null,
+    blockKey = "",
+    blockKind = "",
+    preferZotFlow = false,
+    individualNotesFolder = "_Constellation_Exports/Individual_Notes",
+  } = {}) {
+    const parsed = parseZotFlowIndividualBlocks(rawMarkdown, {
+      title: source?.title,
+      citekey: source?.citekey,
+      authors: source?.authors,
+      year: source?.year,
+      zoteroParentKey: source?.zotero?.parentKey,
+      pdfAttachmentKey: source?.zotero?.attachmentKey || source?.zotero?.pdfAttachmentKeys?.[0] || "",
+      preferZotFlow,
+    });
+    if (!parsed.isMonolithic || !parsed.allBlocks.length) {
+      return { matched: false, parsed };
+    }
+
+    let target = null;
+    const wantKey = String(blockKey || "").trim().toUpperCase();
+    if (wantKey) {
+      target = parsed.allBlocks.find(
+        (b) => b.key === wantKey && (!blockKind || b.kind === blockKind)
+      );
+    }
+    if (!target && atom?.locator?.lineStart) {
+      const ln = Number(atom.locator.lineStart);
+      target =
+        parsed.childNotes.find((b) => ln >= b.lineStart && ln <= b.lineEnd) ||
+        parsed.annotations.find((b) => ln >= b.lineStart && ln <= b.lineEnd) ||
+        null;
+    }
+    if (!target && atom?.locator?.zoteroAnnotationKey) {
+      const ak = String(atom.locator.zoteroAnnotationKey).trim().toUpperCase();
+      target = parsed.annotations.find((b) => b.key === ak) || null;
+    }
+    if (!target && atom?.verbatimQuote) {
+      const needle = String(atom.verbatimQuote).replace(/\s+/g, " ").trim().slice(0, 42).toLowerCase();
+      if (needle.length >= 10) {
+        target =
+          parsed.childNotes.find((b) => b.cleanMarkdown.replace(/\s+/g, " ").toLowerCase().includes(needle)) ||
+          parsed.annotations.find((b) => b.quote.replace(/\s+/g, " ").toLowerCase().includes(needle)) ||
+          null;
+      }
+    }
+    if (!target) return { matched: false, parsed };
+
+    const cleanBaseFolder = String(individualNotesFolder || "_Constellation_Exports/Individual_Notes")
+      .replace(/^\/+|\/+$/g, "")
+      .trim() || "_Constellation_Exports/Individual_Notes";
+    const sourceNoExt = String(sourcePath || "").replace(/\.md$/i, "");
+    const paperFolder = sanitizeNoteFileSegment(
+      parsed.displayAuthorYear || parsed.citekey || sourceNoExt.split("/").pop() || "Paper",
+      52
+    );
+    const fileTitle = sanitizeNoteFileSegment(target.title, 54);
+    const fileName = `${fileTitle} [${target.key}].md`;
+    const folderPath = `${cleanBaseFolder}/${paperFolder}`;
+    const filePath = `${folderPath}/${fileName}`;
+
+    const yamlEscape = (v) => JSON.stringify(String(v || ""));
+    const fmLines = [
+      "---",
+      `title: ${yamlEscape(`${parsed.displayAuthorYear} — ${target.title}`)}`,
+      `source_title: ${yamlEscape(parsed.title)}`,
+      `citekey: ${yamlEscape(parsed.citekey)}`,
+      `year: ${parsed.year ? parsed.year : '""'}`,
+      `parent_note: ${yamlEscape(`[[${sourceNoExt}|${parsed.displayAuthorYear}]]`)}`,
+      `zotero_key: ${yamlEscape(parsed.zoteroParentKey)}`,
+      `zotero_child_key: ${yamlEscape(target.key)}`,
+      `note_kind: ${yamlEscape(target.kind === "child-note" ? "zotflow-child-note" : "zotflow-annotation")}`,
+      `page: ${yamlEscape(target.pageLabel || atom?.pageLabel || "")}`,
+      "constellation_extracted_child: true",
+      "---",
+    ];
+
+    const navParts = [`[[${sourceNoExt}|Full Source Note]]`];
+    if (target.kind === "child-note" && target.zoteroSelectUri) {
+      navParts.push(`[📚 Open Note in Zotero](${target.zoteroSelectUri})`);
+    } else if (parsed.zoteroParentKey) {
+      navParts.push(`[📚 Open in Zotero](zotero://select/${parsed.libPath}/items/${encodeURIComponent(parsed.zoteroParentKey)})`);
+    }
+    const pdfJump =
+      target.zoteroPdfUri ||
+      buildZoteroPdfUriFromParts({
+        pdfAttachmentKey: parsed.pdfAttachmentKey,
+        pageLabel: target.pageLabel || atom?.pageLabel || "",
+        annotationKey: target.kind === "annotation" ? target.key : "",
+        libPath: parsed.libPath,
+      });
+    if (pdfJump) {
+      navParts.push(`[📄 Open PDF${target.pageLabel || atom?.pageLabel ? ` (p. ${target.pageLabel || atom?.pageLabel})` : ""}](${pdfJump})`);
+    }
+
+    const headerCallout = [
+      `> [!info] Individual Note — ${parsed.displayAuthorYear}`,
+      `> **${parsed.title}**`,
+      `> ${navParts.join(" · ")}`,
+    ].join("\n");
+
+    let bodyMd = "";
+    if (target.kind === "child-note") {
+      bodyMd = target.cleanMarkdown || "_Empty child note._";
+    } else {
+      const slotHex = target.hex || atom?.slotHex || "#FFD400";
+      const quoteBlock = target.quote
+        .split("\n")
+        .map((ln) => `> ${ln}`)
+        .join("\n");
+      const parts = [
+        `# ${target.title}`,
+        "",
+        `> [!quote] ${target.pageLabel ? `Page ${target.pageLabel} Highlight` : "PDF Highlight"} (${slotHex})`,
+        quoteBlock,
+      ];
+      if (target.comment) {
+        parts.push("", "## Annotation Note", "", target.comment);
+      }
+      if (target.tags && target.tags.length) {
+        parts.push("", `**Tags:** ${target.tags.join(" ")}`);
+      }
+      parts.push("", "## Notes & Synthesis", "");
+      bodyMd = parts.join("\n");
+    }
+
+    const markdownContent = `${fmLines.join("\n")}\n\n${headerCallout}\n\n${bodyMd}\n`;
+
+    return {
+      matched: true,
+      parsed,
+      block: target,
+      folderPath,
+      filePath,
+      fileName,
+      blockKey: target.key,
+      blockKind: target.kind,
+      blockTitle: target.title,
+      markdownContent,
+      targetQuote: String(atom?.verbatimQuote || target.quote || "").trim(),
+    };
+  }
+
+  function buildExtractedAnnotationsDigestNote({
+    rawMarkdown,
+    sourcePath,
+    source = null,
+    preferZotFlow = false,
+    individualNotesFolder = "_Constellation_Exports/Individual_Notes",
+  } = {}) {
+    const parsed = parseZotFlowIndividualBlocks(rawMarkdown, {
+      title: source?.title,
+      citekey: source?.citekey,
+      authors: source?.authors,
+      year: source?.year,
+      zoteroParentKey: source?.zotero?.parentKey,
+      pdfAttachmentKey: source?.zotero?.attachmentKey || source?.zotero?.pdfAttachmentKeys?.[0] || "",
+      preferZotFlow,
+    });
+    if (!parsed.annotations.length) return { matched: false, parsed };
+
+    const cleanBaseFolder = String(individualNotesFolder || "_Constellation_Exports/Individual_Notes")
+      .replace(/^\/+|\/+$/g, "")
+      .trim() || "_Constellation_Exports/Individual_Notes";
+    const sourceNoExt = String(sourcePath || "").replace(/\.md$/i, "");
+    const paperFolder = sanitizeNoteFileSegment(
+      parsed.displayAuthorYear || parsed.citekey || sourceNoExt.split("/").pop() || "Paper",
+      52
+    );
+    const fileName = `PDF Annotations (${parsed.annotations.length}) [ANNOTATIONS].md`;
+    const folderPath = `${cleanBaseFolder}/${paperFolder}`;
+    const filePath = `${folderPath}/${fileName}`;
+    const yamlEscape = (v) => JSON.stringify(String(v || ""));
+
+    const lines = [
+      "---",
+      `title: ${yamlEscape(`${parsed.displayAuthorYear} — PDF Annotations`)}`,
+      `source_title: ${yamlEscape(parsed.title)}`,
+      `citekey: ${yamlEscape(parsed.citekey)}`,
+      `parent_note: ${yamlEscape(`[[${sourceNoExt}|${parsed.displayAuthorYear}]]`)}`,
+      `zotero_key: ${yamlEscape(parsed.zoteroParentKey)}`,
+      `note_kind: "zotflow-annotations-digest"`,
+      "constellation_extracted_child: true",
+      "---",
+      "",
+      `> [!info] Clean PDF Annotations Digest — ${parsed.displayAuthorYear}`,
+      `> **${parsed.title}** · ${parsed.annotations.length} highlights · [[${sourceNoExt}|Full Source Note]]`,
+      "",
+    ];
+
+    for (const a of parsed.annotations) {
+      const link = a.zoteroPdfUri ? ` — [Open PDF${a.pageLabel ? ` p. ${a.pageLabel}` : ""}](${a.zoteroPdfUri})` : "";
+      lines.push(`### ${a.title}${link}`);
+      lines.push("");
+      for (const ql of a.quote.split("\n")) lines.push(`> ${ql}`);
+      if (a.comment) lines.push("", `**Note:** ${a.comment}`);
+      if (a.tags.length) lines.push("", a.tags.join(" "));
+      lines.push("");
+    }
+
+    return {
+      matched: true,
+      parsed,
+      folderPath,
+      filePath,
+      fileName,
+      markdownContent: lines.join("\n").trimEnd() + "\n",
+    };
+  }
+
   // ── Exported API (Complete Spec §7 Contract) ──────────────────────────────
 
   return {
@@ -15826,6 +16456,12 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     exportObsidianBaseYAML,
     renderStandaloneAdvisorBriefHTML,
     renderConstellationBentoBannerSVG,
+    sanitizeNoteFileSegment,
+    scrubZotFlowHtmlToCleanMarkdown,
+    parseZotFlowIndividualBlocks,
+    isMonolithicMultiNote,
+    buildExtractedIndividualNote,
+    buildExtractedAnnotationsDigestNote,
   };
 });
 
@@ -15879,6 +16515,8 @@ const DEFAULT_SETTINGS = {
   enableZotFlowIdb: true,
   enableZoteroLocalApi: true,
   preferZotFlowLinks: true,
+  noteOpenMode: "individual",
+  individualNotesFolder: "_Constellation_Exports/Individual_Notes",
   outputFolder: "_Constellation_Exports",
   objectivesFolder: "_Research_Objectives",
   muralTheme: "auto",
@@ -16384,6 +17022,126 @@ class ConstellationDisciplinePresetModal extends Modal {
 
     const footer = contentEl.createDiv({ cls: "tct-header-group" });
     footer.createEl("button", { cls: "tct-btn", text: "Close" }).addEventListener("click", () => this.close());
+  }
+}
+
+class IndividualNotePickerModal extends Modal {
+  constructor(app, plugin, { source, sourcePath, rawMarkdown, parsed }) {
+    super(app);
+    this.plugin = plugin;
+    this.source = source;
+    this.sourcePath = sourcePath;
+    this.rawMarkdown = rawMarkdown;
+    this.parsed = parsed;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.modalEl?.addClass("tct-modal");
+    const parsed = this.parsed;
+    contentEl.createEl("h3", { text: `📑 Individual Notes — ${parsed.displayAuthorYear}` });
+    contentEl.createEl("p", {
+      cls: "setting-item-description",
+      text: `${parsed.title} · Multi-note ZotFlow file (${parsed.childNotes.length} child note${parsed.childNotes.length === 1 ? "" : "s"}, ${parsed.annotations.length} PDF annotation${parsed.annotations.length === 1 ? "" : "s"}). Pick any item to open as a clean standalone .md note (original ZotFlow file stays untouched).`,
+    });
+
+    const folder = this.plugin.getIndividualNotesFolder();
+    const list = contentEl.createDiv({ cls: "tct-picker-list" });
+
+    if (parsed.childNotes.length) {
+      list.createDiv({ cls: "tct-picker-section-label", text: `Child Notes (${parsed.childNotes.length})` });
+      for (const cn of parsed.childNotes) {
+        const preview = Core.buildExtractedIndividualNote({
+          rawMarkdown: this.rawMarkdown,
+          sourcePath: this.sourcePath,
+          source: this.source,
+          blockKey: cn.key,
+          blockKind: "child-note",
+          preferZotFlow: Boolean(this.plugin.settings.preferZotFlowLinks && this.plugin.isZotFlowPluginInstalled()),
+          individualNotesFolder: folder,
+        });
+        const exists = preview.matched && this.app.vault.getAbstractFileByPath(normalizePath(preview.filePath)) instanceof TFile;
+        const row = list.createDiv({ cls: "tct-clickable-row" });
+        const head = row.createDiv({ cls: "tct-header-group" });
+        head.createEl("strong", { text: `📝 ${cn.title}` });
+        head.createSpan({ cls: "tct-pill", text: cn.key });
+        if (exists) head.createSpan({ cls: "tct-pill is-good", text: "✓ Individual .md Ready" });
+        row.createSpan({
+          cls: "setting-item-description",
+          text: `~${cn.wordCount.toLocaleString()} words · lines ${cn.lineStart}–${cn.lineEnd} · clean scrubbed Markdown`,
+        });
+        row.addEventListener("click", async () => {
+          this.close();
+          if (preview.matched) {
+            await this.plugin.openOrCreateIndividualNote(preview);
+          }
+        });
+      }
+    }
+
+    if (parsed.annotations.length) {
+      list.createDiv({ cls: "tct-picker-section-label", text: `PDF Annotations (${parsed.annotations.length})` });
+      const digestRow = list.createDiv({ cls: "tct-clickable-row" });
+      const dHead = digestRow.createDiv({ cls: "tct-header-group" });
+      dHead.createEl("strong", { text: `🗒️ Clean PDF Annotations Digest (${parsed.annotations.length} highlights)` });
+      digestRow.createSpan({
+        cls: "setting-item-description",
+        text: "Opens a single clean, comment-free Markdown digest of all PDF highlights with direct page jump links.",
+      });
+      digestRow.addEventListener("click", async () => {
+        this.close();
+        const digest = Core.buildExtractedAnnotationsDigestNote({
+          rawMarkdown: this.rawMarkdown,
+          sourcePath: this.sourcePath,
+          source: this.source,
+          preferZotFlow: Boolean(this.plugin.settings.preferZotFlowLinks && this.plugin.isZotFlowPluginInstalled()),
+          individualNotesFolder: folder,
+        });
+        if (digest.matched) await this.plugin.openOrCreateIndividualNote(digest);
+      });
+    }
+
+    const footer = contentEl.createDiv({ cls: "tct-header-group" });
+    if (parsed.childNotes.length > 1) {
+      const splitBtn = footer.createEl("button", {
+        cls: "tct-btn is-primary",
+        text: `✨ Extract All ${parsed.childNotes.length} Child Notes (.md)`,
+      });
+      splitBtn.addEventListener("click", async () => {
+        this.close();
+        let created = 0;
+        let firstOpened = null;
+        for (const cn of parsed.childNotes) {
+          const ex = Core.buildExtractedIndividualNote({
+            rawMarkdown: this.rawMarkdown,
+            sourcePath: this.sourcePath,
+            source: this.source,
+            blockKey: cn.key,
+            blockKind: "child-note",
+            preferZotFlow: Boolean(this.plugin.settings.preferZotFlowLinks && this.plugin.isZotFlowPluginInstalled()),
+            individualNotesFolder: folder,
+          });
+          if (!ex.matched) continue;
+          const res = await this.plugin.materializeIndividualNoteFile(ex);
+          if (res.created) created++;
+          if (!firstOpened) firstOpened = res.file;
+        }
+        new Notice(`Ready: ${parsed.childNotes.length} individual note(s) in ${folder} (${created} newly extracted).`);
+        if (firstOpened instanceof TFile) {
+          const leaf = this.app.workspace.getLeaf("tab");
+          await leaf.openFile(firstOpened);
+        }
+      });
+    }
+
+    const fullBtn = footer.createEl("button", { cls: "tct-btn", text: "📜 Open Full Source File" });
+    fullBtn.addEventListener("click", async () => {
+      this.close();
+      await this.plugin.openVaultPath(this.sourcePath);
+    });
+
+    const closeBtn = footer.createEl("button", { cls: "tct-btn", text: "Close" });
+    closeBtn.addEventListener("click", () => this.close());
   }
 }
 
@@ -17843,8 +18601,13 @@ class ConstellationView extends ItemView {
     }
     if (atom.locator?.notePath) {
       const noteBtn = actions.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📝 Open Note" });
-      setObsTip(noteBtn, `Open ${atom.locator.notePath}${atom.locator.lineStart ? ` at line ${atom.locator.lineStart}` : ""} (auto-creates bundled Starter Demo note if missing)`);
-      noteBtn.addEventListener("click", () => this.plugin.openNoteAtAtom(atom));
+      setObsTip(
+        noteBtn,
+        this.plugin.settings.noteOpenMode !== "full"
+          ? `Open clean individual note for this passage (auto-extracts child notes from monolithic ZotFlow files without touching the original)`
+          : `Open ${atom.locator.notePath}${atom.locator.lineStart ? ` at line ${atom.locator.lineStart}` : ""}`
+      );
+      noteBtn.addEventListener("click", () => this.plugin.openNoteAtAtom(atom, source));
     }
   }
 
@@ -17951,7 +18714,13 @@ class ConstellationView extends ItemView {
         const acts = info.createDiv({ cls: "tct-card-actions" });
         if (s.obsidian?.primaryNotePath) {
           const b = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📝 Open Note" });
-          b.addEventListener("click", () => this.plugin.openVaultPath(s.obsidian.primaryNotePath));
+          setObsTip(
+            b,
+            this.plugin.settings.noteOpenMode !== "full"
+              ? "Open individual note (or pick a single child note if this is a multi-note ZotFlow export)"
+              : `Open ${s.obsidian.primaryNotePath}`
+          );
+          b.addEventListener("click", () => this.plugin.openPaperNoteSmart(s));
         }
         if (s.zotero?.parentKey) {
           const b = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📚 Open in Zotero" });
@@ -18288,6 +19057,30 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
       .addToggle((t) =>
         t.setValue(this.plugin.settings.enableZoteroLocalApi).onChange(async (v) => {
           this.plugin.settings.enableZoteroLocalApi = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Multi-note Literature Open Mode")
+      .setDesc("When clicking Open Note on a monolithic ZotFlow file containing multiple concatenated child notes/annotations, automatically extract & open a clean individual .md file instead of the full multi-note dump (original ZotFlow file stays untouched; extracted files are skipped on re-scan so zero double-counting occurs).")
+      .addDropdown((d) =>
+        d
+          .addOption("individual", "Individual Extracted .md Note (Recommended)")
+          .addOption("full", "Always Open Full Source Note")
+          .setValue(this.plugin.settings.noteOpenMode || "individual")
+          .onChange(async (v) => {
+            this.plugin.settings.noteOpenMode = v === "full" ? "full" : "individual";
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Individual Extracted Notes Folder")
+      .setDesc("Vault folder where clean standalone child notes extracted from monolithic ZotFlow files are stored.")
+      .addText((t) =>
+        t.setValue(this.plugin.settings.individualNotesFolder || "_Constellation_Exports/Individual_Notes").onChange(async (v) => {
+          this.plugin.settings.individualNotesFolder = v.trim() || "_Constellation_Exports/Individual_Notes";
           await this.plugin.saveSettings();
         })
       );
@@ -19192,7 +19985,7 @@ class TaxonomyConstellationPlugin extends Plugin {
       const openNoteBtn = row.createEl("button", { cls: "tct-btn is-primary", text: "📝 Create & Open Demo Note" });
       openNoteBtn.addEventListener("click", async () => {
         modal.close();
-        if (atom) await this.openNoteAtAtom(atom);
+        if (atom) await this.openNoteAtAtom(atom, source);
         else await this.openVaultPath(notePath);
       });
     }
@@ -19214,16 +20007,47 @@ class TaxonomyConstellationPlugin extends Plugin {
     return Boolean(plugins.zotflow);
   }
 
-  translateZotFlowUriToZotero(uri, atom = null) {
+  translateZotFlowUriToZotero(uri, atom = null, source = null) {
     const raw = String(uri || "").trim();
     if (!/^obsidian:\/\/zotflow\b/i.test(raw)) return raw;
     try {
       const parsed = new URL(raw);
+      const type = String(parsed.searchParams.get("type") || "").toLowerCase();
       const key = parsed.searchParams.get("key") || parsed.searchParams.get("attachment") || "";
-      const annotation = parsed.searchParams.get("annotation") || "";
+      let annotation = parsed.searchParams.get("annotation") || "";
+      const navRaw = parsed.searchParams.get("navigation") || "";
+      if (!annotation && navRaw) {
+        try {
+          const nav = JSON.parse(navRaw);
+          if (nav && nav.annotationID) annotation = String(nav.annotationID);
+        } catch (_) {}
+      }
       const page = parsed.searchParams.get("page") || atom?.pageLabel || "";
-      const libID = parsed.searchParams.get("libraryID") || "";
-      const libPrefix = libID && libID !== "1" ? `groups/${encodeURIComponent(libID)}` : "library";
+      const libPrefix =
+        source?.zotero?.libPath ||
+        (source?.zotero?.libraryType === "groups" && source?.zotero?.libraryId
+          ? `groups/${encodeURIComponent(source.zotero.libraryId)}`
+          : "library");
+
+      if (type === "open-note" && key) {
+        return `zotero://select/${libPrefix}/items/${encodeURIComponent(key)}`;
+      }
+      if (type === "open-annotation" && key) {
+        const annKey = annotation || key;
+        const attKey =
+          atom?.locator?.zoteroAttachmentKey ||
+          atom?.backlinks?.zoteroAttachmentKey ||
+          source?.zotero?.attachmentKey ||
+          (Array.isArray(source?.zotero?.pdfAttachmentKeys) ? source.zotero.pdfAttachmentKeys[0] : "") ||
+          "";
+        if (attKey) {
+          const params = [];
+          if (page) params.push(`page=${encodeURIComponent(String(page))}`);
+          params.push(`annotation=${encodeURIComponent(annKey)}`);
+          return `zotero://open-pdf/${libPrefix}/items/${encodeURIComponent(attKey)}?${params.join("&")}`;
+        }
+        return `zotero://select/${libPrefix}/items/${encodeURIComponent(source?.zotero?.parentKey || annKey)}`;
+      }
       if (key) {
         const params = [];
         if (page) params.push(`page=${encodeURIComponent(String(page))}`);
@@ -19241,10 +20065,15 @@ class TaxonomyConstellationPlugin extends Plugin {
     const zotUri = String(atom.backlinks.zoteroPdfUri || "").trim();
     if (this.settings.preferZotFlowLinks && zfInstalled && zfUri) return zfUri;
     if (zotUri) return zotUri;
-    if (zfUri) return zfInstalled ? zfUri : this.translateZotFlowUriToZotero(zfUri, atom);
-    if (source?.zotero?.attachmentKey) {
+    if (zfUri) return zfInstalled ? zfUri : this.translateZotFlowUriToZotero(zfUri, atom, source);
+    const fallbackAtt =
+      source?.zotero?.attachmentKey ||
+      (Array.isArray(source?.zotero?.pdfAttachmentKeys) ? source.zotero.pdfAttachmentKeys[0] : "") ||
+      "";
+    if (fallbackAtt) {
+      const libPrefix = source?.zotero?.libPath || "library";
       const pagePart = atom.pageLabel ? `?page=${encodeURIComponent(String(atom.pageLabel))}` : "";
-      return `zotero://open-pdf/library/items/${encodeURIComponent(source.zotero.attachmentKey)}${pagePart}`;
+      return `zotero://open-pdf/${libPrefix}/items/${encodeURIComponent(fallbackAtt)}${pagePart}`;
     }
     return "";
   }
@@ -19256,7 +20085,9 @@ class TaxonomyConstellationPlugin extends Plugin {
     }
     let finalUri = String(uri || "").trim();
     if (/^obsidian:\/\/zotflow\b/i.test(finalUri) && !this.isZotFlowPluginInstalled()) {
-      finalUri = opts?.atom?.backlinks?.zoteroPdfUri || this.translateZotFlowUriToZotero(finalUri, opts?.atom);
+      finalUri =
+        opts?.atom?.backlinks?.zoteroPdfUri ||
+        this.translateZotFlowUriToZotero(finalUri, opts?.atom, opts?.source);
       if (!finalUri) {
         new Notice("ZotFlow is not enabled in this vault and no Zotero PDF link was found on this passage.");
         return;
@@ -19264,6 +20095,115 @@ class TaxonomyConstellationPlugin extends Plugin {
     }
     const win = typeof window !== "undefined" ? window : null;
     if (win && typeof win.open === "function" && finalUri) win.open(finalUri, "_blank");
+  }
+
+  getIndividualNotesFolder() {
+    const raw = String(this.settings.individualNotesFolder || "").trim();
+    if (raw) return normalizePath(raw);
+    const out = String(this.settings.outputFolder || "_Constellation_Exports").trim() || "_Constellation_Exports";
+    return normalizePath(`${out}/Individual_Notes`);
+  }
+
+  async materializeIndividualNoteFile(extracted) {
+    const cleanPath = normalizePath(extracted.filePath);
+    let existing = this.app.vault.getAbstractFileByPath(cleanPath);
+    if (existing instanceof TFile) {
+      return { file: existing, created: false };
+    }
+    if (extracted.folderPath) {
+      await this.ensureFolder(extracted.folderPath);
+    }
+    const createdFile = await this.app.vault.create(cleanPath, extracted.markdownContent);
+    return { file: createdFile, created: true };
+  }
+
+  async openOrCreateIndividualNote(extracted, { focusQuote = "" } = {}) {
+    if (!extracted || !extracted.matched || !extracted.filePath) return false;
+    const { file, created } = await this.materializeIndividualNoteFile(extracted);
+    if (!(file instanceof TFile)) return false;
+
+    let targetLine = 0;
+    try {
+      const content = await this.app.vault.cachedRead(file);
+      const lines = content.split(/\r?\n/);
+      // Jump past YAML frontmatter by default
+      if (lines[0] === "---") {
+        const endFm = lines.indexOf("---", 1);
+        if (endFm > 0) targetLine = Math.min(lines.length - 1, endFm + 2);
+      }
+      const needle = String(focusQuote || extracted.targetQuote || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 44)
+        .toLowerCase();
+      if (needle.length >= 12) {
+        const hitIdx = lines.findIndex((ln, idx) => idx >= targetLine && ln.toLowerCase().includes(needle));
+        if (hitIdx >= 0) targetLine = hitIdx;
+      }
+    } catch (_) {}
+
+    if (created) {
+      new Notice(`Opened individual note: ${extracted.fileName}`);
+    }
+    const leaf = this.app.workspace.getLeaf("tab");
+    await leaf.openFile(file, { eState: { line: targetLine } });
+    return true;
+  }
+
+  async openPaperNoteSmart(source) {
+    const filePath = source?.obsidian?.primaryNotePath || "";
+    if (!filePath) return;
+    let f = this.app.vault.getAbstractFileByPath(filePath);
+    if (!(f instanceof TFile)) {
+      const mat = await this.materializeDemoNoteIfNeeded(filePath);
+      f = mat.file;
+    }
+    if (!(f instanceof TFile)) {
+      new Notice(`File not found in vault: ${filePath}`);
+      return;
+    }
+    if (this.settings.noteOpenMode !== "full") {
+      try {
+        const rawText = await this.app.vault.cachedRead(f);
+        if (Core.isMonolithicMultiNote(rawText)) {
+          const parsed = Core.parseZotFlowIndividualBlocks(rawText, {
+            title: source?.title,
+            citekey: source?.citekey,
+            authors: source?.authors,
+            year: source?.year,
+            zoteroParentKey: source?.zotero?.parentKey,
+            pdfAttachmentKey: source?.zotero?.attachmentKey || source?.zotero?.pdfAttachmentKeys?.[0] || "",
+            preferZotFlow: Boolean(this.settings.preferZotFlowLinks && this.isZotFlowPluginInstalled()),
+          });
+          if (parsed.isMonolithic && (parsed.childNotes.length > 0 || parsed.annotations.length > 0)) {
+            if (parsed.childNotes.length === 1 && parsed.annotations.length === 0) {
+              const ex = Core.buildExtractedIndividualNote({
+                rawMarkdown: rawText,
+                sourcePath: filePath,
+                source,
+                blockKey: parsed.childNotes[0].key,
+                blockKind: "child-note",
+                preferZotFlow: Boolean(this.settings.preferZotFlowLinks && this.isZotFlowPluginInstalled()),
+                individualNotesFolder: this.getIndividualNotesFolder(),
+              });
+              if (ex.matched) {
+                await this.openOrCreateIndividualNote(ex);
+                return;
+              }
+            }
+            new IndividualNotePickerModal(this.app, this, {
+              source,
+              sourcePath: filePath,
+              rawMarkdown: rawText,
+              parsed,
+            }).open();
+            return;
+          }
+        }
+      } catch (_) {}
+    }
+    const leaf = this.app.workspace.getLeaf("tab");
+    await leaf.openFile(f);
   }
 
   async openVaultPath(filePath) {
@@ -19280,7 +20220,7 @@ class TaxonomyConstellationPlugin extends Plugin {
     }
   }
 
-  async openNoteAtAtom(atom) {
+  async openNoteAtAtom(atom, source = null) {
     if (!atom || !atom.locator || !atom.locator.notePath) return;
     let f = this.app.vault.getAbstractFileByPath(atom.locator.notePath);
     if (!(f instanceof TFile)) {
@@ -19294,6 +20234,20 @@ class TaxonomyConstellationPlugin extends Plugin {
     let targetLine = Math.max(0, (atom.locator.lineStart || 1) - 1);
     try {
       const rawText = await this.app.vault.cachedRead(f);
+      if (this.settings.noteOpenMode !== "full" && Core.isMonolithicMultiNote(rawText)) {
+        const extracted = Core.buildExtractedIndividualNote({
+          rawMarkdown: rawText,
+          sourcePath: atom.locator.notePath,
+          atom,
+          source,
+          preferZotFlow: Boolean(this.settings.preferZotFlowLinks && this.isZotFlowPluginInstalled()),
+          individualNotesFolder: this.getIndividualNotesFolder(),
+        });
+        if (extracted.matched) {
+          const opened = await this.openOrCreateIndividualNote(extracted, { focusQuote: atom.verbatimQuote });
+          if (opened) return;
+        }
+      }
       const lines = rawText.split(/\r?\n/);
       const needle = String(atom.verbatimQuote || "").replace(/\s+/g, " ").trim().slice(0, 48).toLowerCase();
       if (needle.length >= 14) {
@@ -19464,8 +20418,15 @@ class TaxonomyConstellationPlugin extends Plugin {
   async ensureFolder(folderPath) {
     const clean = normalizePath(folderPath);
     if (!clean) return;
-    if (!this.app.vault.getAbstractFileByPath(clean)) {
-      await this.app.vault.createFolder(clean);
+    const parts = clean.split("/").filter(Boolean);
+    let cur = "";
+    for (const part of parts) {
+      cur = cur ? `${cur}/${part}` : part;
+      if (!this.app.vault.getAbstractFileByPath(cur)) {
+        try {
+          await this.app.vault.createFolder(cur);
+        } catch (_) {}
+      }
     }
   }
 

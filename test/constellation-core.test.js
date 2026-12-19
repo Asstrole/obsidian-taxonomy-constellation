@@ -938,3 +938,116 @@ test("v1.5.0 renderConstellationBentoBannerSVG emits valid pure-vector dark and 
     assert.ok(!svg.includes("\u{1F338}"));
   }
 });
+
+test("v1.6.0 ZotFlow monolithic notes resolve creators, PDF attachment keys, scrub DarkReader noise, and extract clean individual .md notes without double-counting", () => {
+  const sampleZotFlowMd = [
+    "---",
+    "zotflow-locked: true",
+    "zotero-key: PARNT001",
+    "library-id: 999888",
+    "citationKey: vance2024clarity",
+    "title: Cognitive Clarity in Complex Decisions",
+    "creators:",
+    "  - Elena Vance",
+    "year: 2024",
+    "---",
+    "# Cognitive Clarity in Complex Decisions",
+    "## Attachments",
+    "- [Vance - 2024 - Cognitive Clarity.pdf](obsidian://zotflow?type=open-attachment&libraryID=999888&key=PDFATT01)",
+    "",
+    "## Notes",
+    "<!-- ZF_NOTE_BEG_CHILD001 -->",
+    '<!-- ZF_NOTE_META data-citation-items="%5B%7B%22title%22%3A%22Cognitive%20Clarity%22%7D%5D" data-schema-version="9" -->',
+    "# Findings Summary",
+    '<span style="color: #7e8386"><span style="background-color: none">Participants rated verified provenance higher across every trial</span></span>**<span style="color: #7e8386"><span style="background-color: var(--darkreader-bg--v3-inline-citation-background-color, var(--darkreader-background-ffffff, #181a1b))">2930</span></span>**.',
+    "<!-- ZF_NOTE_END_CHILD001 -->",
+    "",
+    "<!-- ZF_NOTE_BEG_CHILD002 -->",
+    '<!-- ZF_NOTE_META data-schema-version="9" -->',
+    '# <span class="highlight" data-annotation="%7B%22pageLabel%22%3A%2214%22%7D"><span style="color: rgb(126, 131, 134);">“Theoretical Synthesis”</span></span>',
+    '<span class="highlight" data-annotation="%7B%22annotationKey%22%3A%22ANN00002%22%2C%22pageLabel%22%3A%2214%22%7D"><a class="zotflow-span-link" href="obsidian://zotflow?type=open-attachment&libraryID=999888&key=PDFATT01">“Structured frameworks unify prior typologies.”</a></span> <span class="citation"><a class="zotflow-span-link" href="obsidian://zotflow?type=open-note&libraryID=999888&key=PARNT001">(<span class="citation-item">Vance, 2024, p. 14</span>)</a></span>',
+    "<!-- ZF_NOTE_END_CHILD002 -->",
+    "",
+    "## Annotations",
+    "> [!zotflow-highlight-#5fb236] [Vance - 2024 - Cognitive Clarity.pdf, p.11](obsidian://zotflow?type=open-annotation&libraryID=999888&key=ANNO0011)",
+    "> > Verification cues raised decision calibration by 24 percent across both experimental cohorts.",
+    ">",
+    "> <!-- ZF_ANNO_BEG_ANNO0011 -->",
+    "> Core replication finding",
+    "> <!-- ZF_ANNO_END_ANNO0011 -->",
+    "> #Methodology #Calibration",
+    "^ANNO0011",
+  ].join("\n");
+
+  const corpus = Core.harvestCorpus({
+    markdownNotes: [{ path: "Lit/vance2024clarity.md", content: sampleZotFlowMd }],
+  });
+  assert.equal(corpus.sources.length, 1);
+  const src = corpus.sources[0];
+  assert.equal(src.displayAuthorYear, "Vance (2024)", "Parses ZotFlow creators: YAML list cleanly");
+  assert.equal(src.zotero.attachmentKey, "PDFATT01", "Captures PDF attachment key from ## Attachments");
+  assert.ok(!corpus.atoms.some((a) => /^2930$/.test(a.verbatimQuote)), "Drops pure-numeric NotebookLM DarkReader chips");
+
+  const annoAtom = corpus.atoms.find((a) => a.locator.zoteroAnnotationKey === "ANNO0011");
+  assert.ok(annoAtom, "Harvests ZotFlow annotation callout");
+  assert.equal(
+    annoAtom.backlinks.zoteroPdfUri,
+    "zotero://open-pdf/library/items/PDFATT01?page=11&annotation=ANNO0011",
+    "Synthesizes direct Zotero PDF URI using discovered attachment key"
+  );
+
+  assert.equal(Core.isMonolithicMultiNote(sampleZotFlowMd), true);
+  const parsed = Core.parseZotFlowIndividualBlocks(sampleZotFlowMd);
+  assert.equal(parsed.childNotes.length, 2);
+  assert.equal(parsed.annotations.length, 1);
+  assert.equal(parsed.pdfAttachmentKey, "PDFATT01");
+
+  const exChild1 = Core.buildExtractedIndividualNote({
+    rawMarkdown: sampleZotFlowMd,
+    sourcePath: "Lit/vance2024clarity.md",
+    source: src,
+    blockKey: "CHILD001",
+    blockKind: "child-note",
+  });
+  assert.equal(exChild1.matched, true);
+  assert.ok(exChild1.filePath.includes("Vance (2024)/Findings Summary [CHILD001].md"));
+  assert.ok(!exChild1.markdownContent.includes("ZF_NOTE_META"));
+  assert.ok(!/darkreader/i.test(exChild1.markdownContent));
+  assert.ok(!exChild1.markdownContent.includes("****"));
+  assert.ok(exChild1.markdownContent.includes("constellation_extracted_child: true"));
+
+  const exChild2 = Core.buildExtractedIndividualNote({
+    rawMarkdown: sampleZotFlowMd,
+    sourcePath: "Lit/vance2024clarity.md",
+    source: src,
+    blockKey: "CHILD002",
+    blockKind: "child-note",
+  });
+  assert.equal(exChild2.matched, true);
+  assert.ok(!exChild2.markdownContent.includes("data-annotation"));
+  assert.ok(exChild2.markdownContent.includes("zotero://open-pdf/library/items/PDFATT01?page=14"));
+
+  const exAnno = Core.buildExtractedIndividualNote({
+    rawMarkdown: sampleZotFlowMd,
+    sourcePath: "Lit/vance2024clarity.md",
+    atom: annoAtom,
+    source: src,
+  });
+  assert.equal(exAnno.matched, true);
+  assert.equal(exAnno.blockKind, "annotation");
+  assert.ok(exAnno.filePath.includes("[ANNO0011].md"));
+  assert.ok(exAnno.markdownContent.includes("Core replication finding"));
+
+  // Re-harvesting extracted child note must skip to guarantee zero double-counting
+  const reHarvest = Core.harvestObsidianMarkdownNote(exAnno.markdownContent, { path: exAnno.filePath });
+  assert.equal(reHarvest.skippedReason, "extracted-child-note");
+  assert.equal(reHarvest.atoms.length, 0);
+
+  const digest = Core.buildExtractedAnnotationsDigestNote({
+    rawMarkdown: sampleZotFlowMd,
+    sourcePath: "Lit/vance2024clarity.md",
+    source: src,
+  });
+  assert.equal(digest.matched, true);
+  assert.ok(digest.markdownContent.includes("constellation_extracted_child: true"));
+});

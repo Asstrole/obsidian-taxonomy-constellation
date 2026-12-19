@@ -465,6 +465,9 @@ class ScopePickerModal extends Modal {
     };
 
     const grid = contentEl.createDiv({ cls: "tct-picker-list" });
+    const addSectionLabel = (text) => {
+      grid.createDiv({ cls: "tct-picker-section-label", text });
+    };
     const addInGrid = (icon, title, desc, onClick) => {
       const row = grid.createDiv({ cls: "tct-clickable-row" });
       const head = row.createDiv({ cls: "tct-header-group" });
@@ -474,14 +477,17 @@ class ScopePickerModal extends Modal {
       row.addEventListener("click", () => { this.close(); onClick(); });
     };
 
+    addSectionLabel("1. Corpus Data Sources (Loads Papers & Graph)");
     addInGrid("📁", "Current Note's Folder", "Harvest all coded Markdown notes & Visual Books in the active note's parent folder.", () => this.onSelectScope({ kind: "current-folder" }));
     addInGrid("🗂️", "Pick Any Vault Folder...", "Browse and select any literature folder in your vault.", () => this.onSelectScope({ kind: "pick-folder" }));
     addInGrid("☑️", "Multi-Select Notes...", "Cherry-pick specific papers or synthesis notes to cross-analyze.", () => this.onSelectScope({ kind: "multi-select" }));
     addInGrid("📋", "From Batch Triage Report (_Triage_Reports/)", "Load sources and reloadable Methodology Pack from a saved Triage Report.", () => this.onSelectScope({ kind: "triage-report" }));
     addInGrid("📚", "Zotero Collection (Local API localhost:23119)", "Harvest PDF highlights and child notes directly from a running Zotero 7 collection.", () => this.onSelectScope({ kind: "zotero-collection" }));
     addInGrid("🌍", "Whole Vault Coded Corpus", "Scan all Markdown notes carrying [!tnt-1..9] callouts or Zing/manual highlights.", () => this.onSelectScope({ kind: "whole-vault" }));
-    addInGrid("📚", "Browse 5 Curated Discipline Methodology Presets...", "Import a zero-PII 9-slot codebook + 2 pre-primed Research Objectives (Psychology, Phenomenology, Legal, CS/HCI, Biomedical).", () => this.plugin.openDisciplinePresetsModal());
     addInGrid("🧪", "Launch 60-Second Interactive Demo (In-Memory)", "Load the bundled 8-paper CC-BY Human-AI Trust Starter Pack — zero files written to vault.", () => this.onSelectScope({ kind: "demo" }));
+
+    addSectionLabel("2. Methodology Codebook Presets (Updates Color Slots & Objectives Only)");
+    addInGrid("📚", "Browse 5 Curated Discipline Methodology Presets...", "Import a zero-PII 9-slot codebook + 2 pre-primed Research Objectives (keeps your currently loaded papers on the canvas).", () => this.plugin.openDisciplinePresetsModal());
     void addOption;
   }
 }
@@ -1989,7 +1995,7 @@ class ConstellationView extends ItemView {
 
     // Unbroken Dual Jump Buttons ([📄 Open PDF] + [📝 Open Note])
     const actions = card.createDiv({ cls: "tct-card-actions" });
-    const pdfUri = (this.plugin.settings.preferZotFlowLinks && atom.backlinks?.zotflowUri) || atom.backlinks?.zoteroPdfUri;
+    const pdfUri = this.plugin.resolveBestPdfUri(atom, source);
     if (pdfUri) {
       const isDemoJump = this.plugin.isDemoUriOrAtom(pdfUri, atom, source);
       const pdfBtn = actions.createEl("button", { cls: "tct-btn tct-btn-sm", text: `📄 Open PDF${atom.pageLabel ? ` (p. ${atom.pageLabel})` : ""}` });
@@ -3105,7 +3111,7 @@ class TaxonomyConstellationPlugin extends Plugin {
                 taxonomy: this.resolveActiveTaxonomy(),
                 scopeLabel: `Zotero: ${col.name}`,
                 vaultName: this.app.vault.getName ? this.app.vault.getName() : "Vault",
-                preferZotFlow: this.settings.preferZotFlowLinks,
+                preferZotFlow: Boolean(this.settings.preferZotFlowLinks && this.isZotFlowPluginInstalled()),
               }
             );
             view.loadCorpusBundle({ corpus, activeProfiles: this.resolveActiveProfiles() });
@@ -3239,7 +3245,7 @@ class TaxonomyConstellationPlugin extends Plugin {
           taxonomy: this.resolveActiveTaxonomy(),
           scopeLabel,
           vaultName: this.app.vault.getName ? this.app.vault.getName() : "Vault",
-          preferZotFlow: this.settings.preferZotFlowLinks,
+          preferZotFlow: Boolean(this.settings.preferZotFlowLinks && this.isZotFlowPluginInstalled()),
         }
       );
 
@@ -3320,10 +3326,10 @@ class TaxonomyConstellationPlugin extends Plugin {
     const modal = new Modal(this.app);
     const { contentEl } = modal;
     contentEl.empty();
-    contentEl.addClass("tct-modal");
+    modal.modalEl?.addClass("tct-modal");
 
     const title = source?.title || atom?.citekey || "Starter Demo Paper";
-    contentEl.createEl("h3", { text: `📄 Starter Demo Passage — ${title}` });
+    contentEl.createEl("h3", { cls: "tct-demo-modal-title", text: `📄 Starter Demo Passage — ${title}` });
 
     const noteBanner = contentEl.createDiv({ cls: "tct-demo-info-box" });
     noteBanner.createEl("strong", { text: "Bundled Synthetic Demo Paper (No Local Zotero PDF)" });
@@ -3369,13 +3375,61 @@ class TaxonomyConstellationPlugin extends Plugin {
     modal.open();
   }
 
+  isZotFlowPluginInstalled() {
+    const plugins = this.app?.plugins?.plugins || {};
+    return Boolean(plugins.zotflow);
+  }
+
+  translateZotFlowUriToZotero(uri, atom = null) {
+    const raw = String(uri || "").trim();
+    if (!/^obsidian:\/\/zotflow\b/i.test(raw)) return raw;
+    try {
+      const parsed = new URL(raw);
+      const key = parsed.searchParams.get("key") || parsed.searchParams.get("attachment") || "";
+      const annotation = parsed.searchParams.get("annotation") || "";
+      const page = parsed.searchParams.get("page") || atom?.pageLabel || "";
+      const libID = parsed.searchParams.get("libraryID") || "";
+      const libPrefix = libID && libID !== "1" ? `groups/${encodeURIComponent(libID)}` : "library";
+      if (key) {
+        const params = [];
+        if (page) params.push(`page=${encodeURIComponent(String(page))}`);
+        if (annotation) params.push(`annotation=${encodeURIComponent(annotation)}`);
+        return `zotero://open-pdf/${libPrefix}/items/${encodeURIComponent(key)}${params.length ? `?${params.join("&")}` : ""}`;
+      }
+    } catch (_) {}
+    return atom?.backlinks?.zoteroPdfUri || "";
+  }
+
+  resolveBestPdfUri(atom, source = null) {
+    if (!atom || !atom.backlinks) return "";
+    const zfInstalled = this.isZotFlowPluginInstalled();
+    const zfUri = String(atom.backlinks.zotflowUri || "").trim();
+    const zotUri = String(atom.backlinks.zoteroPdfUri || "").trim();
+    if (this.settings.preferZotFlowLinks && zfInstalled && zfUri) return zfUri;
+    if (zotUri) return zotUri;
+    if (zfUri) return zfInstalled ? zfUri : this.translateZotFlowUriToZotero(zfUri, atom);
+    if (source?.zotero?.attachmentKey) {
+      const pagePart = atom.pageLabel ? `?page=${encodeURIComponent(String(atom.pageLabel))}` : "";
+      return `zotero://open-pdf/library/items/${encodeURIComponent(source.zotero.attachmentKey)}${pagePart}`;
+    }
+    return "";
+  }
+
   openExternalUri(uri, opts = {}) {
     if (this.isDemoUriOrAtom(uri, opts?.atom, opts?.source)) {
       this.openDemoPassagePreviewModal(Object.assign({ uri }, opts));
       return;
     }
+    let finalUri = String(uri || "").trim();
+    if (/^obsidian:\/\/zotflow\b/i.test(finalUri) && !this.isZotFlowPluginInstalled()) {
+      finalUri = opts?.atom?.backlinks?.zoteroPdfUri || this.translateZotFlowUriToZotero(finalUri, opts?.atom);
+      if (!finalUri) {
+        new Notice("ZotFlow is not enabled in this vault and no Zotero PDF link was found on this passage.");
+        return;
+      }
+    }
     const win = typeof window !== "undefined" ? window : null;
-    if (win && typeof win.open === "function") win.open(uri, "_blank");
+    if (win && typeof win.open === "function" && finalUri) win.open(finalUri, "_blank");
   }
 
   async openVaultPath(filePath) {
@@ -3403,8 +3457,31 @@ class TaxonomyConstellationPlugin extends Plugin {
       new Notice(`Source note not found: ${atom.locator.notePath}`);
       return;
     }
+    let targetLine = Math.max(0, (atom.locator.lineStart || 1) - 1);
+    try {
+      const rawText = await this.app.vault.cachedRead(f);
+      const lines = rawText.split(/\r?\n/);
+      const needle = String(atom.verbatimQuote || "").replace(/\s+/g, " ").trim().slice(0, 48).toLowerCase();
+      if (needle.length >= 14) {
+        const hitIdx = lines.findIndex((ln) => !/^\s*<!--/.test(ln) && ln.toLowerCase().includes(needle));
+        if (hitIdx >= 0) targetLine = hitIdx;
+      }
+      let inComment = false;
+      for (let i = 0; i <= Math.min(targetLine, lines.length - 1); i++) {
+        const ln = lines[i];
+        if (ln.includes("<!--")) inComment = true;
+        if (ln.includes("-->")) inComment = false;
+      }
+      while (
+        targetLine < lines.length - 1 &&
+        (inComment || /^\s*<!--/.test(lines[targetLine]) || /^\s*-->\s*$/.test(lines[targetLine]))
+      ) {
+        if (lines[targetLine].includes("-->")) inComment = false;
+        targetLine++;
+      }
+    } catch (_) {}
     const leaf = this.app.workspace.getLeaf("tab");
-    await leaf.openFile(f, { eState: { line: Math.max(0, (atom.locator.lineStart || 1) - 1) } });
+    await leaf.openFile(f, { eState: { line: targetLine } });
   }
 
   async hydrateAtomsInVault(atoms) {
@@ -3857,13 +3934,19 @@ class TaxonomyConstellationPlugin extends Plugin {
     for (const leaf of leaves) {
       if (leaf && leaf.view && leaf.view.state) {
         leaf.view.state.activeProfiles = this.resolveActiveProfiles();
+        leaf.view.state.selectedEdgeId = null;
+        leaf.view.state.selectedSourceId = null;
+        leaf.view.state.drawerMode = "overview";
         if (leaf.view.state.corpus && importPal) {
           leaf.view.state.corpus.taxonomy = this.resolveActiveTaxonomy();
         }
         if (typeof leaf.view.renderAll === "function") leaf.view.renderAll();
       }
     }
-    new Notice(`Imported "${pack.title}" (${scope === "both" ? "9 slots + 2 objectives" : scope}).`);
+    new Notice(
+      `Imported "${pack.title}" (${scope === "both" ? "9 slots + 2 objectives" : scope}). Codebook & inspector updated (your loaded corpus papers remain on canvas).`,
+      6000
+    );
     return pack;
   }
 

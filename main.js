@@ -16299,6 +16299,9 @@ class ScopePickerModal extends Modal {
     };
 
     const grid = contentEl.createDiv({ cls: "tct-picker-list" });
+    const addSectionLabel = (text) => {
+      grid.createDiv({ cls: "tct-picker-section-label", text });
+    };
     const addInGrid = (icon, title, desc, onClick) => {
       const row = grid.createDiv({ cls: "tct-clickable-row" });
       const head = row.createDiv({ cls: "tct-header-group" });
@@ -16308,14 +16311,17 @@ class ScopePickerModal extends Modal {
       row.addEventListener("click", () => { this.close(); onClick(); });
     };
 
+    addSectionLabel("1. Corpus Data Sources (Loads Papers & Graph)");
     addInGrid("📁", "Current Note's Folder", "Harvest all coded Markdown notes & Visual Books in the active note's parent folder.", () => this.onSelectScope({ kind: "current-folder" }));
     addInGrid("🗂️", "Pick Any Vault Folder...", "Browse and select any literature folder in your vault.", () => this.onSelectScope({ kind: "pick-folder" }));
     addInGrid("☑️", "Multi-Select Notes...", "Cherry-pick specific papers or synthesis notes to cross-analyze.", () => this.onSelectScope({ kind: "multi-select" }));
     addInGrid("📋", "From Batch Triage Report (_Triage_Reports/)", "Load sources and reloadable Methodology Pack from a saved Triage Report.", () => this.onSelectScope({ kind: "triage-report" }));
     addInGrid("📚", "Zotero Collection (Local API localhost:23119)", "Harvest PDF highlights and child notes directly from a running Zotero 7 collection.", () => this.onSelectScope({ kind: "zotero-collection" }));
     addInGrid("🌍", "Whole Vault Coded Corpus", "Scan all Markdown notes carrying [!tnt-1..9] callouts or Zing/manual highlights.", () => this.onSelectScope({ kind: "whole-vault" }));
-    addInGrid("📚", "Browse 5 Curated Discipline Methodology Presets...", "Import a zero-PII 9-slot codebook + 2 pre-primed Research Objectives (Psychology, Phenomenology, Legal, CS/HCI, Biomedical).", () => this.plugin.openDisciplinePresetsModal());
     addInGrid("🧪", "Launch 60-Second Interactive Demo (In-Memory)", "Load the bundled 8-paper CC-BY Human-AI Trust Starter Pack — zero files written to vault.", () => this.onSelectScope({ kind: "demo" }));
+
+    addSectionLabel("2. Methodology Codebook Presets (Updates Color Slots & Objectives Only)");
+    addInGrid("📚", "Browse 5 Curated Discipline Methodology Presets...", "Import a zero-PII 9-slot codebook + 2 pre-primed Research Objectives (keeps your currently loaded papers on the canvas).", () => this.plugin.openDisciplinePresetsModal());
     void addOption;
   }
 }
@@ -17125,7 +17131,7 @@ class ConstellationView extends ItemView {
         cls: `tct-chip${sel !== null && isOn ? " is-active" : !isOn ? " is-off" : ""}`,
       });
       appendSwatchDot(chip, palette[idx % palette.length]);
-      chip.createSpan({ text: `${String(comm.label || comm.clusterId).slice(0, 22)} (${cnt})` });
+      chip.createSpan({ text: `${String(comm.label || comm.clusterId).slice(0, 34)} (${cnt})` });
       setObsTip(chip, `Click to toggle cluster "${comm.label}" (${cnt} paper${cnt === 1 ? "" : "s"})`);
       chip.addEventListener("click", () => {
         if (this.state.selectedClusters === null) {
@@ -17353,8 +17359,9 @@ class ConstellationView extends ItemView {
       ctx.restore();
     }
 
-    // 2. Curved Discovery Edges
+    // 2. Curved Discovery Edges (stroke arcs first, then collision-guarded midpoint pills)
     const edges = this.getVisibleEdges();
+    const pendingPills = [];
     for (const e of edges) {
       const nA = nodeById.get(e.sourceA);
       const nB = nodeById.get(e.sourceB);
@@ -17395,28 +17402,64 @@ class ConstellationView extends ItemView {
       ctx.moveTo(x1, y1);
       ctx.quadraticCurveTo(cx, cy, x2, y2);
       ctx.stroke();
+      ctx.restore();
 
-      // Floating midpoint pill on UV / selected / Swanson
       if ((uv && e.isInvisible) || selected || e.kind === "swanson-abc") {
         const mx = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
         const my = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
-        const pillLabel = e.pivotB ? e.pivotB.slice(0, 20) : gram.badge;
+        const pillLabel = e.pivotB ? String(e.pivotB).slice(0, 22) : gram.badge;
         if (pillLabel) {
-          ctx.shadowBlur = 0;
-          ctx.setLineDash([]);
-          ctx.font = "700 10.5px Inter, sans-serif";
-          const tw = ctx.measureText(pillLabel).width + 12;
-          ctx.fillStyle = isDark ? "#111724" : "#ffffff";
-          ctx.strokeStyle = gram.color;
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.roundRect ? ctx.roundRect(mx - tw / 2, my - 9, tw, 18, 9) : ctx.rect(mx - tw / 2, my - 9, tw, 18);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = isDark ? "#f8fafc" : "#0f172a";
-          ctx.textAlign = "center";
-          ctx.fillText(pillLabel, mx, my + 3.5);
+          pendingPills.push({
+            mx,
+            my,
+            pillLabel,
+            color: gram.color,
+            alpha,
+            selected,
+            score: Number(e.score) || 0,
+          });
         }
+      }
+    }
+
+    // 2a. Collision-guarded floating midpoint pills (selected edge always wins)
+    if (pendingPills.length) {
+      pendingPills.sort((a, b) => (b.selected ? 1 : 0) - (a.selected ? 1 : 0) || b.score - a.score);
+      const placedPillBoxes = [];
+      ctx.save();
+      ctx.font = "700 10.5px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const p of pendingPills) {
+        const tw = ctx.measureText(p.pillLabel).width + 12;
+        const th = 18;
+        const bx = p.mx - tw / 2;
+        const by = p.my - th / 2;
+        const padX = 5;
+        const padY = 4;
+        const collides =
+          !p.selected &&
+          placedPillBoxes.some(
+            (b) =>
+              bx - padX < b.x + b.w &&
+              bx + tw + padX > b.x &&
+              by - padY < b.y + b.h &&
+              by + th + padY > b.y
+          );
+        if (collides) continue;
+        placedPillBoxes.push({ x: bx, y: by, w: tw, h: th });
+        ctx.globalAlpha = p.alpha;
+        ctx.shadowBlur = 0;
+        ctx.setLineDash([]);
+        ctx.fillStyle = isDark ? "#111724" : "#ffffff";
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.selected ? 1.8 : 1.2;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(bx, by, tw, th, 9) : ctx.rect(bx, by, tw, th);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = isDark ? "#f8fafc" : "#0f172a";
+        ctx.fillText(p.pillLabel, p.mx, p.my);
       }
       ctx.restore();
     }
@@ -17786,7 +17829,7 @@ class ConstellationView extends ItemView {
 
     // Unbroken Dual Jump Buttons ([📄 Open PDF] + [📝 Open Note])
     const actions = card.createDiv({ cls: "tct-card-actions" });
-    const pdfUri = (this.plugin.settings.preferZotFlowLinks && atom.backlinks?.zotflowUri) || atom.backlinks?.zoteroPdfUri;
+    const pdfUri = this.plugin.resolveBestPdfUri(atom, source);
     if (pdfUri) {
       const isDemoJump = this.plugin.isDemoUriOrAtom(pdfUri, atom, source);
       const pdfBtn = actions.createEl("button", { cls: "tct-btn tct-btn-sm", text: `📄 Open PDF${atom.pageLabel ? ` (p. ${atom.pageLabel})` : ""}` });
@@ -18902,7 +18945,7 @@ class TaxonomyConstellationPlugin extends Plugin {
                 taxonomy: this.resolveActiveTaxonomy(),
                 scopeLabel: `Zotero: ${col.name}`,
                 vaultName: this.app.vault.getName ? this.app.vault.getName() : "Vault",
-                preferZotFlow: this.settings.preferZotFlowLinks,
+                preferZotFlow: Boolean(this.settings.preferZotFlowLinks && this.isZotFlowPluginInstalled()),
               }
             );
             view.loadCorpusBundle({ corpus, activeProfiles: this.resolveActiveProfiles() });
@@ -19036,7 +19079,7 @@ class TaxonomyConstellationPlugin extends Plugin {
           taxonomy: this.resolveActiveTaxonomy(),
           scopeLabel,
           vaultName: this.app.vault.getName ? this.app.vault.getName() : "Vault",
-          preferZotFlow: this.settings.preferZotFlowLinks,
+          preferZotFlow: Boolean(this.settings.preferZotFlowLinks && this.isZotFlowPluginInstalled()),
         }
       );
 
@@ -19117,10 +19160,10 @@ class TaxonomyConstellationPlugin extends Plugin {
     const modal = new Modal(this.app);
     const { contentEl } = modal;
     contentEl.empty();
-    contentEl.addClass("tct-modal");
+    modal.modalEl?.addClass("tct-modal");
 
     const title = source?.title || atom?.citekey || "Starter Demo Paper";
-    contentEl.createEl("h3", { text: `📄 Starter Demo Passage — ${title}` });
+    contentEl.createEl("h3", { cls: "tct-demo-modal-title", text: `📄 Starter Demo Passage — ${title}` });
 
     const noteBanner = contentEl.createDiv({ cls: "tct-demo-info-box" });
     noteBanner.createEl("strong", { text: "Bundled Synthetic Demo Paper (No Local Zotero PDF)" });
@@ -19166,13 +19209,61 @@ class TaxonomyConstellationPlugin extends Plugin {
     modal.open();
   }
 
+  isZotFlowPluginInstalled() {
+    const plugins = this.app?.plugins?.plugins || {};
+    return Boolean(plugins.zotflow);
+  }
+
+  translateZotFlowUriToZotero(uri, atom = null) {
+    const raw = String(uri || "").trim();
+    if (!/^obsidian:\/\/zotflow\b/i.test(raw)) return raw;
+    try {
+      const parsed = new URL(raw);
+      const key = parsed.searchParams.get("key") || parsed.searchParams.get("attachment") || "";
+      const annotation = parsed.searchParams.get("annotation") || "";
+      const page = parsed.searchParams.get("page") || atom?.pageLabel || "";
+      const libID = parsed.searchParams.get("libraryID") || "";
+      const libPrefix = libID && libID !== "1" ? `groups/${encodeURIComponent(libID)}` : "library";
+      if (key) {
+        const params = [];
+        if (page) params.push(`page=${encodeURIComponent(String(page))}`);
+        if (annotation) params.push(`annotation=${encodeURIComponent(annotation)}`);
+        return `zotero://open-pdf/${libPrefix}/items/${encodeURIComponent(key)}${params.length ? `?${params.join("&")}` : ""}`;
+      }
+    } catch (_) {}
+    return atom?.backlinks?.zoteroPdfUri || "";
+  }
+
+  resolveBestPdfUri(atom, source = null) {
+    if (!atom || !atom.backlinks) return "";
+    const zfInstalled = this.isZotFlowPluginInstalled();
+    const zfUri = String(atom.backlinks.zotflowUri || "").trim();
+    const zotUri = String(atom.backlinks.zoteroPdfUri || "").trim();
+    if (this.settings.preferZotFlowLinks && zfInstalled && zfUri) return zfUri;
+    if (zotUri) return zotUri;
+    if (zfUri) return zfInstalled ? zfUri : this.translateZotFlowUriToZotero(zfUri, atom);
+    if (source?.zotero?.attachmentKey) {
+      const pagePart = atom.pageLabel ? `?page=${encodeURIComponent(String(atom.pageLabel))}` : "";
+      return `zotero://open-pdf/library/items/${encodeURIComponent(source.zotero.attachmentKey)}${pagePart}`;
+    }
+    return "";
+  }
+
   openExternalUri(uri, opts = {}) {
     if (this.isDemoUriOrAtom(uri, opts?.atom, opts?.source)) {
       this.openDemoPassagePreviewModal(Object.assign({ uri }, opts));
       return;
     }
+    let finalUri = String(uri || "").trim();
+    if (/^obsidian:\/\/zotflow\b/i.test(finalUri) && !this.isZotFlowPluginInstalled()) {
+      finalUri = opts?.atom?.backlinks?.zoteroPdfUri || this.translateZotFlowUriToZotero(finalUri, opts?.atom);
+      if (!finalUri) {
+        new Notice("ZotFlow is not enabled in this vault and no Zotero PDF link was found on this passage.");
+        return;
+      }
+    }
     const win = typeof window !== "undefined" ? window : null;
-    if (win && typeof win.open === "function") win.open(uri, "_blank");
+    if (win && typeof win.open === "function" && finalUri) win.open(finalUri, "_blank");
   }
 
   async openVaultPath(filePath) {
@@ -19200,8 +19291,31 @@ class TaxonomyConstellationPlugin extends Plugin {
       new Notice(`Source note not found: ${atom.locator.notePath}`);
       return;
     }
+    let targetLine = Math.max(0, (atom.locator.lineStart || 1) - 1);
+    try {
+      const rawText = await this.app.vault.cachedRead(f);
+      const lines = rawText.split(/\r?\n/);
+      const needle = String(atom.verbatimQuote || "").replace(/\s+/g, " ").trim().slice(0, 48).toLowerCase();
+      if (needle.length >= 14) {
+        const hitIdx = lines.findIndex((ln) => !/^\s*<!--/.test(ln) && ln.toLowerCase().includes(needle));
+        if (hitIdx >= 0) targetLine = hitIdx;
+      }
+      let inComment = false;
+      for (let i = 0; i <= Math.min(targetLine, lines.length - 1); i++) {
+        const ln = lines[i];
+        if (ln.includes("<!--")) inComment = true;
+        if (ln.includes("-->")) inComment = false;
+      }
+      while (
+        targetLine < lines.length - 1 &&
+        (inComment || /^\s*<!--/.test(lines[targetLine]) || /^\s*-->\s*$/.test(lines[targetLine]))
+      ) {
+        if (lines[targetLine].includes("-->")) inComment = false;
+        targetLine++;
+      }
+    } catch (_) {}
     const leaf = this.app.workspace.getLeaf("tab");
-    await leaf.openFile(f, { eState: { line: Math.max(0, (atom.locator.lineStart || 1) - 1) } });
+    await leaf.openFile(f, { eState: { line: targetLine } });
   }
 
   async hydrateAtomsInVault(atoms) {
@@ -19654,13 +19768,19 @@ class TaxonomyConstellationPlugin extends Plugin {
     for (const leaf of leaves) {
       if (leaf && leaf.view && leaf.view.state) {
         leaf.view.state.activeProfiles = this.resolveActiveProfiles();
+        leaf.view.state.selectedEdgeId = null;
+        leaf.view.state.selectedSourceId = null;
+        leaf.view.state.drawerMode = "overview";
         if (leaf.view.state.corpus && importPal) {
           leaf.view.state.corpus.taxonomy = this.resolveActiveTaxonomy();
         }
         if (typeof leaf.view.renderAll === "function") leaf.view.renderAll();
       }
     }
-    new Notice(`Imported "${pack.title}" (${scope === "both" ? "9 slots + 2 objectives" : scope}).`);
+    new Notice(
+      `Imported "${pack.title}" (${scope === "both" ? "9 slots + 2 objectives" : scope}). Codebook & inspector updated (your loaded corpus papers remain on canvas).`,
+      6000
+    );
     return pack;
   }
 

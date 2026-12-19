@@ -2,6 +2,14 @@
 
 All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidian-taxonomy-constellation`) are documented here.
 
+## 1.5.2 · 2026-12-18
+
+### Fixed
+- **Eliminated `Unrecognized URI action: zotflow` Error (`src/main.js`):** Only prefers `obsidian://zotflow` deep links when ZotFlow is actually enabled in the active vault; automatically falls back to (and translates into) native `zotero://open-pdf/...` links otherwise.
+- **Fixed Starter Demo Passage Modal Right-Edge Clipping (`src/main.js`, `styles.css`):** Applied `.tct-modal` to `modal.modalEl` instead of `contentEl` and added `overflow-wrap: break-word; overflow-x: hidden;` so long titles and explanations never clip past the dialog frame.
+- **Scope Picker Section Clarity & Live Inspector Refresh:** Separated **1. Corpus Data Sources (Loads Papers & Graph)** from **2. Methodology Codebook Presets (Updates Color Slots & Objectives Only)** in `Select Corpus Scope`, and reset the right-hand inspector cleanly to Overview when a Discipline Preset is imported.
+- **Readable `📝 Open Note` Jump Target:** Skips raw `<!-- ZF_NOTE_META ... -->` HTML comment blocks and lands directly on the matched verbatim quote line when opening ZotFlow-synced literature notes.
+
 ## 1.5.1 · 2026-12-18
 
 ### Improved

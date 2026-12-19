@@ -25,6 +25,77 @@ const Core = typeof ConstellationCore !== "undefined" ? ConstellationCore : requ
 const VIEW_TYPE_CONSTELLATION = "taxonomy-constellation-view";
 const ZOTERO_LOCAL_API = Core.ZOTERO_LOCAL_API_BASE || "http://localhost:23119";
 
+function getTctUiTheme() {
+  return typeof document !== "undefined" && document.body && document.body.classList.contains("theme-light")
+    ? "light"
+    : "dark";
+}
+
+function appendSafeTctLogoSvg(host, svgMarkup) {
+  if (!host || !svgMarkup || typeof DOMParser !== "function") return;
+  try {
+    const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
+    const svgRoot = parsed && parsed.documentElement;
+    if (svgRoot && svgRoot.nodeName.toLowerCase() === "svg") {
+      host.appendChild(host.ownerDocument.importNode(svgRoot, true));
+    }
+  } catch {
+    // Graceful fallback if SVG parsing fails.
+  }
+}
+
+/**
+ * Pure-vector 76x46 "logo" bento for Taxonomy Constellation: an indigo star-graph
+ * hub beaming into a corpus cluster card and a Swanson A-B-C bridge bar.
+ */
+function renderConstellationLogoBentoSVG(theme = "dark") {
+  const isLight = theme === "light";
+  const bg = isLight ? "#f8fafc" : "#0b101b";
+  const cell = isLight ? "#ffffff" : "#111827";
+  const stroke = isLight ? "#cbd5e1" : "#24324a";
+  const muted = isLight ? "#64748b" : "#94a3b8";
+  const acc = isLight ? "#4f46e5" : "#818cf8";
+  const sky = isLight ? "#0284c7" : "#38bdf8";
+  const ok = isLight ? "#059669" : "#34d399";
+  const warn = isLight ? "#d97706" : "#fbbf24";
+  const gradId = `tct-logo-hub-${theme}`;
+  const hubTop = isLight ? "#6366f1" : "#818cf8";
+  const hubBottom = isLight ? "#3730a3" : "#4338ca";
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Taxonomy Constellation logo">`,
+    `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">`,
+    `<stop offset="0" stop-color="${hubTop}"/><stop offset="1" stop-color="${hubBottom}"/>`,
+    `</linearGradient></defs>`,
+    `<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+    `<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#${gradId})"/>`,
+    `<line x1="12.5" y1="28" x2="19" y2="14" stroke="#ffffff" stroke-width="1.35" stroke-opacity="0.72"/>`,
+    `<line x1="19" y1="14" x2="26" y2="23.5" stroke="#ffffff" stroke-width="1.35" stroke-opacity="0.72"/>`,
+    `<line x1="12.5" y1="28" x2="26" y2="23.5" stroke="#ffffff" stroke-width="1.2" stroke-opacity="0.48" stroke-dasharray="2.2 1.6"/>`,
+    `<line x1="12.5" y1="28" x2="20" y2="32.5" stroke="#ffffff" stroke-width="1.2" stroke-opacity="0.6"/>`,
+    `<line x1="20" y1="32.5" x2="26" y2="23.5" stroke="#ffffff" stroke-width="1.2" stroke-opacity="0.6"/>`,
+    `<circle cx="19" cy="14" r="2.7" fill="#ffffff"/>`,
+    `<circle cx="12.5" cy="28" r="2.2" fill="#ffffff" opacity="0.9"/>`,
+    `<circle cx="26" cy="23.5" r="2.4" fill="#ffffff" opacity="0.95"/>`,
+    `<circle cx="20" cy="32.5" r="1.8" fill="#ffffff" opacity="0.8"/>`,
+    `<path d="M33 17 C36.5 17 36.5 14 40 14 M33 29 C36.5 29 36.5 34.5 40 34.5" fill="none" stroke="${acc}" stroke-width="1.25" stroke-linecap="round" opacity="0.82"/>`,
+    `<circle cx="36.2" cy="23" r="1.4" fill="${acc}"/>`,
+    `<rect x="40" y="5" width="31" height="20" rx="4.5" fill="${cell}" stroke="${acc}" stroke-opacity="0.55"/>`,
+    `<line x1="47.5" y1="12" x2="56" y2="18.5" stroke="${muted}" stroke-width="1" stroke-opacity="0.65"/>`,
+    `<line x1="56" y1="18.5" x2="64" y2="11" stroke="${muted}" stroke-width="1" stroke-opacity="0.65"/>`,
+    `<line x1="47.5" y1="12" x2="64" y2="11" stroke="${acc}" stroke-width="0.9" stroke-opacity="0.55"/>`,
+    `<circle cx="47.5" cy="12" r="2.5" fill="${acc}"/>`,
+    `<circle cx="56" cy="18.5" r="2.7" fill="${sky}"/>`,
+    `<circle cx="64" cy="11" r="2.3" fill="${ok}"/>`,
+    `<rect x="40" y="28" width="31" height="13" rx="4.5" fill="${cell}" stroke="${sky}" stroke-opacity="0.5"/>`,
+    `<line x1="47.5" y1="34.5" x2="63.5" y2="34.5" stroke="${muted}" stroke-width="1.2" stroke-dasharray="2 1.6" stroke-opacity="0.8"/>`,
+    `<circle cx="47.5" cy="34.5" r="2.6" fill="${acc}"/>`,
+    `<circle cx="55.5" cy="34.5" r="2.9" fill="${warn}"/>`,
+    `<circle cx="63.5" cy="34.5" r="2.6" fill="${ok}"/>`,
+    `</svg>`,
+  ].join("");
+}
+
 const SECRET_KEYS = {
   gemini: ["taxonomy-constellation-gemini", "taxonomy-pdf-triage-gemini"],
   anthropic: ["taxonomy-constellation-anthropic", "taxonomy-pdf-triage-anthropic"],
@@ -1040,6 +1111,8 @@ class ConstellationView extends ItemView {
     const brandBar = root.createDiv({ cls: "tct-brand-bar" });
     const brandTop = brandBar.createDiv({ cls: "tct-brand-top" });
     const brandLeft = brandTop.createDiv({ cls: "tct-brand-left" });
+    const logoHost = brandLeft.createDiv({ cls: "tct-logo-graphic" });
+    appendSafeTctLogoSvg(logoHost, renderConstellationLogoBentoSVG(getTctUiTheme()));
     brandLeft.createEl("h2", { cls: "tct-brand-title", text: "Taxonomy Constellation" });
     this.brandPill = brandLeft.createSpan({ cls: "tct-brand-pill", text: "Loading corpus…" });
     const brandRight = brandTop.createDiv({ cls: "tct-brand-right" });
@@ -2432,7 +2505,10 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
   display() {
     const { containerEl } = this;
     containerEl.empty();
-    containerEl.createEl("h2", { text: "Taxonomy Constellation (Layer 3) Settings" });
+    const settingsBrand = containerEl.createDiv({ cls: "tct-settings-brand" });
+    const logoHost = settingsBrand.createDiv({ cls: "tct-logo-graphic" });
+    appendSafeTctLogoSvg(logoHost, renderConstellationLogoBentoSVG(getTctUiTheme()));
+    settingsBrand.createEl("h2", { text: "Taxonomy Constellation (Layer 3) Settings" });
 
     // Researcher Suite Health Strip (Zero-Fragmentation Companion Discovery)
     const status = this.plugin.getSuiteHealthStatus();

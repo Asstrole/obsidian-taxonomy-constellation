@@ -956,3 +956,28 @@
 .tct-picker-row:hover {
   background: var(--background-modifier-hover);
 }
+
+.tct-settings-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.tct-settings-brand h2 {
+  margin: 0;
+}
+
+.tct-logo-graphic {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.tct-logo-graphic svg {
+  width: 61px;
+  height: 37px;
+  display: block;
+}

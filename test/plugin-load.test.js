@@ -447,6 +447,11 @@ for (const rel of ["../src/main.js", "../main.js"]) {
     assert.ok(env.files.get(lastOpened.path)._content.includes("My personal synthesis reflection."));
 
     // 9. Cleanly closes listeners on onClose and unregisters from __researcherSuiteRegistry on onunload
+    const suiteHealth = plugin.getSuiteHealthStatus();
+    assert.ok(suiteHealth.companions.some((c) => c.id === "provenance"), "Suite Health Strip includes Layer 4 Provenance");
+    assert.ok(suiteHealth.companions.some((c) => c.id === "triage" && c.label === "Taxonomy Triage"), "Suite Health Strip uses canonical Taxonomy Triage name");
+    assert.ok(plugin.hydrateBaseFrontmatterProperties && typeof plugin.hydrateBaseFrontmatterProperties === "function");
+
     await view.onClose();
     plugin.onunload();
     assert.equal(global.window.__researcherSuiteRegistry.getPlugin("taxonomy-constellation"), null);

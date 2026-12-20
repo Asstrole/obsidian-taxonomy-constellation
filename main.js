@@ -1,7 +1,7 @@
 /* Taxonomy Constellation for Obsidian (MIT) — bundled build */
 const VisualBookCore = (() => {
   const module = { exports: {} };
-/* Taxonomy PDF Triage — Pure-JS Deterministic Excalidraw Visual Book Engine (MIT).
+/* Taxonomy Triage — Pure-JS Deterministic Excalidraw Visual Book Engine (MIT).
  * Zero DOM, Node, fs, or network dependencies (Desktop, Mobile & Zotero 7+ compatible).
  */
 (function (factory) {
@@ -4108,7 +4108,7 @@ const VisualBookCore = (() => {
       customData: { tptFontWeight: "bold" },
     });
     const provLine = [
-      safeInput.modelLabel ? `Model: ${safeInput.modelLabel}` : "Taxonomy PDF Triage",
+      safeInput.modelLabel ? `Model: ${safeInput.modelLabel}` : "Taxonomy Triage",
       safeInput.dateISO ? `Generated: ${safeInput.dateISO}` : "",
       "Verify verbatim quotations and print page numbers before citing.",
     ]
@@ -5365,14 +5365,14 @@ const VisualBookCore = (() => {
     return { contentStream: ops.join("\n") + "\n", linkAnnots, pageW, pageH };
   }
 
-  function assembleMultiPagePdf(pageSpecs, { title = "Taxonomy Visual Book", subject = "Taxonomy PDF Triage" } = {}) {
+  function assembleMultiPagePdf(pageSpecs, { title = "Taxonomy Visual Book", subject = "Taxonomy Triage" } = {}) {
     const titleLiteral = encodePdfInfoUtf16Hex(cleanVectorLine(title));
     const subjectLiteral = encodePdfInfoUtf16Hex(cleanVectorLine(subject));
 
     // Reserve Obj 1..5: Catalog, Info, Pages (patched after building kids), Font F1, Font F2
     const objects = [
       "<< /Type /Catalog /Pages 3 0 R >>",
-      `<< /Title ${titleLiteral} /Subject ${subjectLiteral} /Creator (Taxonomy PDF Triage) /Producer (TaxonomyVisualBookCore PDF 1.4) >>`,
+      `<< /Title ${titleLiteral} /Subject ${subjectLiteral} /Creator (Taxonomy Triage) /Producer (TaxonomyVisualBookCore PDF 1.4) >>`,
       "", // placeholder for Obj 3 (/Pages)
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
@@ -5474,7 +5474,7 @@ const VisualBookCore = (() => {
 
     const pdf = assembleMultiPagePdf(pageSpecs, {
       title: safeInput.title || "Seminar Slide Deck",
-      subject: `Seminar Slide Deck (16:9, ${themeName} theme) — Taxonomy PDF Triage`,
+      subject: `Seminar Slide Deck (16:9, ${themeName} theme) — Taxonomy Triage`,
     });
 
     return {
@@ -5505,7 +5505,7 @@ const VisualBookCore = (() => {
     const pageSpec = renderBuilderToPdfPage(builder, { pageW, pageH, scale, pad, opts });
     const pdf = assembleMultiPagePdf([pageSpec], {
       title: safeInput.title || "Taxonomy Visual Book",
-      subject: `${layout} layout (${themeName} theme) — Taxonomy PDF Triage`,
+      subject: `${layout} layout (${themeName} theme) — Taxonomy Triage`,
     });
 
     return {
@@ -7041,6 +7041,7 @@ const ConstellationCore = (() => {
               let aiRationale = "";
               let userComment = "";
               let isAiFirstPass = false;
+              const quoteStartLine = j + 1;
               let endLine = j + 1;
               while (j + 1 < lines.length && /^>\s{2,}-\s+/.test(lines[j + 1])) {
                 const sub = lines[j + 1].replace(/^>\s+-\s+/, "").trim();
@@ -7067,7 +7068,7 @@ const ConstellationCore = (() => {
                 zotflowUri: loc.zotflowUri,
                 zoteroAnnotationKey: loc.zoteroAnnotationKey,
                 zoteroAttachmentKey: loc.zoteroAttachmentKey,
-                lineStart: j + 1 - (endLine - (j + 1)),
+                lineStart: quoteStartLine,
                 lineEnd: endLine,
                 existingBlockId,
               });
@@ -7781,10 +7782,29 @@ const ConstellationCore = (() => {
     return out;
   }
 
+  // Normalize ZotFlow IndexedDB records: ZotFlow nests Zotero payloads under `record.raw.data`,
+  // while unit tests or legacy snapshots may supply flat item records.
+  function unwrapZotFlowRecord(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const d = (raw.raw && raw.raw.data) || raw.data || null;
+    if (!d || typeof d !== "object") return raw;
+    return Object.assign({}, d, {
+      libraryID: raw.libraryID != null ? raw.libraryID : d.libraryID,
+      groupID: raw.groupID != null ? raw.groupID : d.groupID,
+      key: raw.key || d.key,
+      itemKey: raw.itemKey || d.itemKey || raw.key || d.key,
+      parentItem: raw.parentItem != null ? raw.parentItem : d.parentItem,
+      itemType: raw.itemType || d.itemType,
+      trashed: raw.trashed != null ? raw.trashed : d.trashed,
+      deleted: raw.deleted != null ? raw.deleted : d.deleted,
+    });
+  }
+
   // Channel 4: ZotFlow zotflow-dev IndexedDB normalized records
   function harvestZotFlowRecords(records = {}, opts = {}) {
     const slots = resolveSlotsList(opts.taxonomy);
-    const items = Array.isArray(records) ? records : Array.isArray(records.items) ? records.items : [];
+    const rawItems = Array.isArray(records) ? records : Array.isArray(records.items) ? records.items : [];
+    const items = rawItems.map(unwrapZotFlowRecord).filter(Boolean);
     const libraries = Array.isArray(records.libraries) ? records.libraries : [];
     const libById = new Map();
     for (const lib of libraries) {
@@ -11228,6 +11248,29 @@ const ConstellationCore = (() => {
       { id: "silo-insularity", name: "Silo Insularity", value: zeroCiteHoles.length, severity: m5Severity, commentary: m5Comment },
       { id: "open-gap-graveyard", name: "Unanswered Slot 7 Graveyard", value: openFrontiers.length, severity: m6Severity, commentary: m6Comment, topOpenFrontiers: topOpen },
     ];
+
+    // 7. Retracted / Stale Citation Risk (emitted when Layer 4 tct_audit flags retracted, concern, or preprint-upgraded sources)
+    const retractedSources = sources.filter((s) => String(s.auditHealth || "").toLowerCase() === "retracted");
+    const flaggedSources = sources.filter((s) => {
+      const h = String(s.auditHealth || "").toLowerCase();
+      return h === "concern" || h === "erratum" || h === "preprint-upgraded";
+    });
+    if (retractedSources.length > 0 || flaggedSources.length > 0) {
+      const m7Severity = retractedSources.length > 0 ? "fatal" : "vulnerable";
+      const parts = [];
+      if (retractedSources.length) parts.push(`${retractedSources.length} retracted (${retractedSources.map((s) => s.displayAuthorYear || s.title || s.sourceId).join(", ")})`);
+      if (flaggedSources.length) parts.push(`${flaggedSources.length} concern/preprint-upgraded (${flaggedSources.map((s) => s.displayAuthorYear || s.title || s.sourceId).join(", ")})`);
+      metrics.push({
+        id: "integrity-risk",
+        name: "Retracted / Stale Citation Risk",
+        value: retractedSources.length + flaggedSources.length,
+        severity: m7Severity,
+        commentary:
+          m7Severity === "fatal"
+            ? `Integrity alert from Citation Provenance Auditor: corpus includes ${parts.join("; ")}. Verify or remove retracted claims before submission.`
+            : `Citation currency warning: corpus includes ${parts.join("; ")}. Review notices or upgrade superseded preprints.`,
+      });
+    }
 
     const fatalCount = metrics.filter((m) => m.severity === "fatal").length;
     const vulnCount = metrics.filter((m) => m.severity === "vulnerable").length;
@@ -15129,6 +15172,45 @@ const ConstellationCore = (() => {
     return "\uFEFF" + rows.join("\r\n") + "\r\n";
   }
 
+  /** Build per-note YAML property map matching exportObsidianBaseYAML() columns. */
+  function buildFrontmatterHydrationMap(corpus, offlineGraph) {
+    const out = {};
+    const sources = (corpus && Array.isArray(corpus.sources)) ? corpus.sources : [];
+    const graph = offlineGraph || {};
+    const clusterById = new Map();
+    for (const c of graph.communities || []) {
+      const label = c.label || c.id || "";
+      for (const sid of c.memberSourceIds || c.sourceIds || []) clusterById.set(sid, label);
+    }
+    const maverickSet = new Set(
+      (graph.mavericks || []).map((m) => (typeof m === "string" ? m : m && m.sourceId)).filter(Boolean)
+    );
+    const openGapCount = new Map();
+    for (const g of graph.openFrontiers || []) {
+      const sid = g && (g.sourceId || g.gapSourceId);
+      if (sid) openGapCount.set(sid, (openGapCount.get(sid) || 0) + 1);
+    }
+    for (const g of graph.gapMatches || []) {
+      if (g && g.status === "persistent-open-frontier" && g.gapSourceId) {
+        if (!openGapCount.has(g.gapSourceId)) openGapCount.set(g.gapSourceId, 1);
+      }
+    }
+    for (const s of sources) {
+      const notePath = s && s.obsidian && s.obsidian.primaryNotePath;
+      if (!notePath) continue;
+      const sampleN = s.methodProfile && s.methodProfile.sampleN != null && s.methodProfile.sampleN !== "" ? s.methodProfile.sampleN : "";
+      out[notePath] = {
+        tct_cluster: clusterById.get(s.sourceId) || "",
+        tct_design: (s.methodProfile && s.methodProfile.designClass) || "unknown",
+        tct_sample_n: sampleN,
+        tct_maverick: maverickSet.has(s.sourceId),
+        tct_open_gaps: openGapCount.get(s.sourceId) || 0,
+        tct_audit: String(s.auditHealth || "healthy"),
+      };
+    }
+    return out;
+  }
+
   function exportObsidianBaseYAML({ scopeFolder = "_Literature_Notes", scopeName = "Corpus" } = {}) {
     const cleanFolder = String(scopeFolder || "").replace(/^\/+|\/+$/g, "").replace(/"/g, '\\"');
     const filterLine = cleanFolder ? `  - file.inFolder("${cleanFolder}")` : '  - file.ext == "md"';
@@ -16453,6 +16535,7 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     formatLiteratureScaffoldMD,
     formatSynthesisReportMD,
     exportCorpusMatrixCSV,
+    buildFrontmatterHydrationMap,
     exportObsidianBaseYAML,
     renderStandaloneAdvisorBriefHTML,
     renderConstellationBentoBannerSVG,
@@ -17285,6 +17368,11 @@ class ExportConstellationModal extends Modal {
       () => this.plugin.exportMatrixAndBase(this.state)
     );
     addExp(
+      "💾 Hydrate .base Properties (tct_* Frontmatter)",
+      "Writes tct_cluster, tct_design, tct_sample_n, tct_maverick, and tct_open_gaps into source notes (preserving Layer 4 tct_audit values).",
+      () => this.plugin.hydrateBaseFrontmatterProperties(this.state)
+    );
+    addExp(
       "🌐 Standalone Interactive Advisor Brief (.html)",
       "Self-contained zero-CDN single HTML file for advisors or co-authors with interactive slot/track filters, embedded SVG graph, and print stylesheet.",
       () => this.plugin.exportStandaloneAdvisorBrief(this.state)
@@ -17413,7 +17501,7 @@ class HowToReadConstellationModal extends Modal {
         const cardA = body.createDiv({ cls: "tct-card" });
         cardA.createEl("strong", { text: "🎯 Track A: Objective-Guided Synthesis" });
         cardA.createEl("p", {
-          text: "Use when writing a structured literature review or testing lens saturation against your Research Objectives (auto-inherited from Taxonomy PDF Triage or Methodology Packs). Highlights matched papers with an objective corona and builds Evidence Matrices, Saturation Scorecards, and Thematic Review Scaffolds.",
+          text: "Use when writing a structured literature review or testing lens saturation against your Research Objectives (auto-inherited from Taxonomy Triage or Methodology Packs). Highlights matched papers with an objective corona and builds Evidence Matrices, Saturation Scorecards, and Thematic Review Scaffolds.",
         });
         const cardB = body.createDiv({ cls: "tct-card" });
         cardB.createEl("strong", { text: "🔭 Track B: Epoché / Blind-Spot Discovery" });
@@ -18350,6 +18438,30 @@ class ConstellationView extends ItemView {
         ctx.setLineDash([]);
       }
 
+      // Layer 4 Citation Provenance Integrity Ring (live Registry override or frontmatter tct_audit)
+      const liveProv = this.plugin.getLayer4AuditStatusForSource(s);
+      const effAudit = String(liveProv || s.auditHealth || "").toLowerCase();
+      if (effAudit === "retracted") {
+        ctx.beginPath();
+        ctx.arc(sx, sy, rIn + 15.5, 0, Math.PI * 2);
+        ctx.strokeStyle = "#EF4444";
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(sx, sy, rIn + 19, 0, Math.PI * 2);
+        ctx.strokeStyle = "#DC2626";
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      } else if (effAudit === "concern" || effAudit === "erratum" || effAudit === "preprint-upgraded") {
+        ctx.beginPath();
+        ctx.setLineDash([4, 3]);
+        ctx.arc(sx, sy, rIn + 15.5, 0, Math.PI * 2);
+        ctx.strokeStyle = "#F59E0B";
+        ctx.lineWidth = 2.0;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
       // Outer 9-Slot True-Color Proportional Donut Ring
       const tot = Math.max(1, s.totalAtoms || 0);
       const nonZeroSlots = slots.filter((sl) => (s.slotCounts && s.slotCounts[sl.num]) > 0);
@@ -18567,7 +18679,7 @@ class ConstellationView extends ItemView {
     if (!this.state.corpus || !this.state.offlineGraph) return;
     const cfg = await this.plugin.resolveLlmConfig();
     if (!Core.isLocalLLM(cfg) && !cfg.apiKey) {
-      new Notice("Configure a BYOK API key (Gemini/Claude/OpenAI) or Local Ollama in Settings (auto-inherited from Taxonomy PDF Triage if installed).");
+      new Notice("Configure a BYOK API key (Gemini/Claude/OpenAI) or Local Ollama in Settings (auto-inherited from Taxonomy Triage if installed).");
       return;
     }
     const isEpoche = this.state.mode === "epoche";
@@ -18894,7 +19006,7 @@ class ConstellationView extends ItemView {
       text: `Gaps: ${resolvedGaps} resolved · ${partialGaps} partial · ${openGaps} open frontiers | Clashes: ${offlineGraph.frictionCandidates.length} | Swanson Bridges: ${offlineGraph.swansonBridges.length} | Mavericks: ${offlineGraph.mavericks.length}`,
     });
 
-    // Track A Lens Saturation Scorecard preview
+    // Track A Lens Saturation Scorecard + AI Synthesis Scaffolds preview
     if (this.state.mode === "objective" && this.state.activeProfiles.length) {
       const sat = (this.state.trackA && this.state.trackA.lensSaturation) || Core.computeLensSaturationScorecard(corpus, this.state.activeProfiles, []);
       if (sat.length) {
@@ -18908,6 +19020,66 @@ class ConstellationView extends ItemView {
           r.createSpan({ cls: "tct-pill", text: sr.status });
         }
       }
+    }
+
+    if (this.state.mode === "objective" && this.state.trackA) {
+      const ta = this.state.trackA;
+      const convs = Array.isArray(ta.convergences) ? ta.convergences : [];
+      const conts = Array.isArray(ta.contradictions) ? ta.contradictions : [];
+      const scafs = Array.isArray(ta.thematicScaffolds) ? ta.thematicScaffolds : [];
+      if (convs.length || conts.length || scafs.length) {
+        const det = el.createEl("details", { cls: "tct-card" });
+        det.open = true;
+        det.createEl("summary", { text: `🎯 Track A AI Synthesis (${convs.length} conv · ${conts.length} clash · ${scafs.length} scaffold)` });
+        for (const c of convs.slice(0, 4)) {
+          const item = det.createDiv({ cls: "tct-quote-card" });
+          item.createEl("strong", { text: c.title || c.theme || "Convergence" });
+          if (c.claim || c.summary) item.createDiv({ cls: "setting-item-description", text: c.claim || c.summary });
+        }
+        for (const x of conts.slice(0, 4)) {
+          const item = det.createDiv({ cls: "tct-quote-card" });
+          item.createEl("strong", { text: `⚡ ${x.title || x.axis || "Contradiction"}` });
+          if (x.claim || x.summary) item.createDiv({ cls: "setting-item-description", text: x.claim || x.summary });
+        }
+        for (const sc of scafs.slice(0, 3)) {
+          const item = det.createDiv({ cls: "tct-quote-card" });
+          item.createEl("strong", { text: `📑 ${sc.title || sc.heading || "Thematic Scaffold"}` });
+          for (const sec of (sc.sections || []).slice(0, 5)) {
+            item.createDiv({ cls: "setting-item-description", text: `• ${sec.heading || sec.title || "Section"} (${(sec.atomIds || []).length} atoms)` });
+          }
+        }
+      }
+    }
+
+    if (this.state.mode === "epoche" && this.state.trackB) {
+      const tb = this.state.trackB;
+      const groups = [
+        ["Emergent Bridge Hypotheses", tb.emergentBridgeHypotheses || []],
+        ["Dialectical Tensions", tb.dialecticalTensions || []],
+        ["Gap Frontier Verdicts", tb.gapFrontierVerdicts || []],
+        ["Unclaimed Theses", tb.unclaimedTheses || []],
+      ].filter(([, arr]) => arr.length > 0);
+      if (groups.length) {
+        const det = el.createEl("details", { cls: "tct-card" });
+        det.open = true;
+        const totalItems = groups.reduce((n, [, arr]) => n + arr.length, 0);
+        det.createEl("summary", { text: `🔭 Track B Epoché AI Synthesis (${totalItems} verified)` });
+        for (const [label, arr] of groups) {
+          det.createEl("strong", { text: `${label} (${arr.length})` });
+          for (const it of arr.slice(0, 4)) {
+            const item = det.createDiv({ cls: "tct-quote-card" });
+            item.createEl("strong", { text: it.title || it.label || it.hypothesis || label });
+            const desc = it.rationale || it.summary || it.verdict || it.thesis || "";
+            if (desc) item.createDiv({ cls: "setting-item-description", text: String(desc).slice(0, 260) });
+          }
+        }
+      }
+    }
+
+    if (!corpus.isDemo) {
+      const actRow = el.createDiv({ cls: "tct-card-actions" });
+      const hydBtn = actRow.createEl("button", { cls: "tct-btn tct-btn-sm", text: "💾 Hydrate .base Properties" });
+      hydBtn.addEventListener("click", () => this.plugin.hydrateBaseFrontmatterProperties(this.state));
     }
 
     // Clickable Top Invisible-Line Discoveries
@@ -19041,8 +19213,8 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
     });
 
     new Setting(containerEl)
-      .setName("Inherit LLM provider, models & API keys from Taxonomy PDF Triage")
-      .setDesc("Automatically reuses your Taxonomy PDF Triage secretStorage credentials and Research Objectives so you never enter keys twice.")
+      .setName("Inherit LLM provider, models & API keys from Taxonomy Triage")
+      .setDesc("Automatically reuses your Taxonomy Triage secretStorage credentials and Research Objectives so you never enter keys twice.")
       .addToggle((t) =>
         t.setValue(this.plugin.settings.inheritTriageConfig).onChange(async (v) => {
           this.plugin.settings.inheritTriageConfig = v;
@@ -19078,7 +19250,7 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Model ID")
-      .setDesc("Model used for optional synthesis when not inheriting from Taxonomy PDF Triage.")
+      .setDesc("Model used for optional synthesis when not inheriting from Taxonomy Triage.")
       .addText((t) =>
         t
           .setValue(
@@ -19232,6 +19404,18 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
         await this.plugin.saveSettings();
       })
     );
+  }
+
+  getSettingDefinitions() {
+    return [
+      { id: "inheritTriageConfig", name: "Inherit LLM provider, models & API keys from Taxonomy Triage", desc: "Reuse secretStorage credentials and Research Objectives.", type: "toggle" },
+      { id: "provider", name: "Optional AI Provider", desc: "Gemini, Anthropic Claude, or OpenAI-Compatible / Local Ollama.", type: "dropdown" },
+      { id: "openaiBaseURL", name: "OpenAI-Compatible / Local Ollama Base URL", desc: "Default: http://localhost:11434/v1.", type: "text" },
+      { id: "modelId", name: "Model ID", desc: "Model used for optional synthesis when not inheriting.", type: "text" },
+      { id: "muralTheme", name: "Panoramic Mural theme", desc: "Auto, Dark, Light, or unlocked Atelier Collector themes.", type: "dropdown" },
+      { id: "enableMilestoneShimmer", name: "Milestone Constellation Shimmer", desc: "Golden shimmer on first Swanson A-B-C bridge.", type: "toggle" },
+      { id: "focusChimeEnabled", name: "Studio Focus Chime", desc: "Pure-WebAudio Rhodes chord on optional AI synthesis completion.", type: "toggle" },
+    ];
   }
 }
 
@@ -19664,7 +19848,7 @@ class TaxonomyConstellationPlugin extends Plugin {
     if (tpt && typeof tpt.activateCommandCenterView === "function") {
       return await tpt.activateCommandCenterView(tab);
     }
-    new Notice("Install or update Taxonomy PDF Triage (v1.13.0+) to open the Researcher Suite Command Center.");
+    new Notice("Install or update Taxonomy Triage (v1.13.0+) to open the Researcher Suite Command Center.");
     return null;
   }
 
@@ -19926,7 +20110,7 @@ class TaxonomyConstellationPlugin extends Plugin {
 
       for (const f of files) {
         const content = await this.app.vault.cachedRead(f);
-        if (!content || (!content.includes("[!tnt-") && !content.includes("<mark") && !content.includes("background-color:") && !content.includes("text-decoration-color:") && !content.includes("tpt_visual_book") && !content.includes("tpt-batch-report-v1") && !content.includes("data-annotation="))) {
+        if (!content || (!content.includes("[!tnt-") && !content.includes("[!zotflow-") && !content.includes("<mark") && !content.includes("background-color:") && !content.includes("text-decoration-color:") && !content.includes("tpt_visual_book") && !content.includes("tpt-batch-report-v1") && !content.includes("data-annotation="))) {
           continue;
         }
         addZotKeysFromContent(content);
@@ -20446,31 +20630,32 @@ class TaxonomyConstellationPlugin extends Plugin {
     }
     const apiKey = await this.readSecret("zotero");
     if (!apiKey) {
-      new Notice("Configure a Zotero Web API key (or inherit from Taxonomy PDF Triage) to write dc:relation.");
+      new Notice("Configure a Zotero Web API key (or inherit from Taxonomy Triage) to write dc:relation.");
       return;
     }
-    const userId = srcA.zotero.libraryId;
-    if (!userId || userId === "0") {
+    const libIdA = srcA.zotero.libraryId;
+    if (!libIdA || libIdA === "0") {
       new Notice("Zotero numeric user/group library ID unavailable for Web API write-back.");
       return;
     }
     const libSegA = srcA.zotero.libraryType === "groups" ? "groups" : "users";
     const libSegB = srcB.zotero.libraryType === "groups" ? "groups" : "users";
-    const libIdB = srcB.zotero.libraryId && srcB.zotero.libraryId !== "0" ? srcB.zotero.libraryId : userId;
-    const base = `https://api.zotero.org/${libSegA}/${userId}/items`;
-    const uriA = `http://zotero.org/${libSegA}/${userId}/items/${srcA.zotero.parentKey}`;
+    const libIdB = srcB.zotero.libraryId && srcB.zotero.libraryId !== "0" ? srcB.zotero.libraryId : libIdA;
+    const baseA = `https://api.zotero.org/${libSegA}/${libIdA}/items`;
+    const baseB = `https://api.zotero.org/${libSegB}/${libIdB}/items`;
+    const uriA = `http://zotero.org/${libSegA}/${libIdA}/items/${srcA.zotero.parentKey}`;
     const uriB = `http://zotero.org/${libSegB}/${libIdB}/items/${srcB.zotero.parentKey}`;
     const headers = { "Zotero-API-Key": apiKey, "Zotero-API-Version": "3", "Content-Type": "application/json" };
     try {
-      for (const [key, targetUri] of [[srcA.zotero.parentKey, uriB], [srcB.zotero.parentKey, uriA]]) {
-        const cur = await httpObsidian({ url: `${base}/${key}`, method: "GET", headers });
+      for (const [baseUrl, key, targetUri] of [[baseA, srcA.zotero.parentKey, uriB], [baseB, srcB.zotero.parentKey, uriA]]) {
+        const cur = await httpObsidian({ url: `${baseUrl}/${key}`, method: "GET", headers });
         if (cur.status !== 200 || !cur.json) throw new Error(`GET ${key} failed (${cur.status})`);
         const rels = Object.assign({}, (cur.json.data && cur.json.data.relations) || {});
         const existing = Array.isArray(rels["dc:relation"]) ? rels["dc:relation"] : rels["dc:relation"] ? [rels["dc:relation"]] : [];
         if (!existing.includes(targetUri)) existing.push(targetUri);
         rels["dc:relation"] = existing;
         const patch = await httpObsidian({
-          url: `${base}/${key}`,
+          url: `${baseUrl}/${key}`,
           method: "PATCH",
           headers: Object.assign({}, headers, { "If-Unmodified-Since-Version": String(cur.json.version) }),
           body: JSON.stringify({ relations: rels }),
@@ -20611,6 +20796,53 @@ class TaxonomyConstellationPlugin extends Plugin {
     await this.writeOrOverwriteText(basePath, baseYaml);
     new Notice(`Exported Living .base + CSV Matrix to ${folder}/`);
     return { csvPath, basePath };
+  }
+
+  getLayer4AuditStatusForSource(source) {
+    try {
+      const reg = this.getSuiteRegistry();
+      const cpa = reg && typeof reg.getPlugin === "function" ? reg.getPlugin("citation-provenance") : null;
+      if (!cpa) return null;
+      const notePath = source && source.obsidian && source.obsidian.primaryNotePath;
+      if (notePath && typeof cpa.getLastAuditForFile === "function") {
+        const hist = cpa.getLastAuditForFile(notePath);
+        if (hist && hist.frontmatterSummary && hist.frontmatterSummary.tct_audit) return hist.frontmatterSummary.tct_audit;
+      }
+      if (source && source.doi && typeof cpa.getItemIntegrityStatus === "function") {
+        return cpa.getItemIntegrityStatus(source.doi) || null;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async hydrateBaseFrontmatterProperties(state) {
+    if (!state || !state.corpus || state.corpus.isDemo) {
+      new Notice("Load a real vault corpus before hydrating .base frontmatter properties.");
+      return 0;
+    }
+    if (!this.app.fileManager || typeof this.app.fileManager.processFrontMatter !== "function") {
+      new Notice("Frontmatter API unavailable.");
+      return 0;
+    }
+    const map = Core.buildFrontmatterHydrationMap(state.corpus, state.offlineGraph);
+    const layer4Vals = new Set(["retracted", "concern", "erratum", "preprint-upgraded", "warn", "pass"]);
+    let updated = 0;
+    for (const [notePath, props] of Object.entries(map)) {
+      const f = this.app.vault.getAbstractFileByPath(notePath);
+      if (!(f instanceof TFile)) continue;
+      await this.app.fileManager.processFrontMatter(f, (fm) => {
+        fm.tct_cluster = props.tct_cluster;
+        fm.tct_design = props.tct_design;
+        if (props.tct_sample_n !== "") fm.tct_sample_n = props.tct_sample_n;
+        fm.tct_maverick = props.tct_maverick;
+        fm.tct_open_gaps = props.tct_open_gaps;
+        const existingAudit = String(fm.tct_audit || "").toLowerCase();
+        if (!layer4Vals.has(existingAudit)) fm.tct_audit = props.tct_audit;
+      });
+      updated++;
+    }
+    new Notice(`Hydrated tct_* Living .base properties on ${updated} source note(s).`);
+    return updated;
   }
 
   async exportStandaloneAdvisorBrief(state) {
@@ -20901,6 +21133,11 @@ class TaxonomyConstellationPlugin extends Plugin {
       null;
     const ntPlugin = plugins["taxonomy-notetaker"] || null;
     const tptPlugin = plugins["taxonomy-pdf-triage"] || null;
+    const reg = this.getSuiteRegistry();
+    const provPlugin =
+      (reg && typeof reg.getPlugin === "function" && reg.getPlugin("citation-provenance")) ||
+      plugins["citation-provenance"] ||
+      null;
 
     const companions = [
       {
@@ -20910,7 +21147,7 @@ class TaxonomyConstellationPlugin extends Plugin {
         version: bridgePlugin?.manifest?.version || "",
         tooltip: bridgePlugin
           ? "Zotero ⇄ Obsidian literature bridge active"
-          : "Optional: install ZotLit + ZotFlow Bridge for 1-click Zotero 7 PDF & note deep-links",
+          : "Optional: Zotero Local API sync (legacy ZotLit + ZotFlow Bridge supported)",
       },
       {
         id: "notetaker",
@@ -20923,19 +21160,28 @@ class TaxonomyConstellationPlugin extends Plugin {
       },
       {
         id: "triage",
-        label: "PDF Triage",
+        label: "Taxonomy Triage",
         active: Boolean(tptPlugin),
         version: tptPlugin?.manifest?.version || "",
         tooltip: tptPlugin
-          ? "Taxonomy PDF Triage active (auto-inheriting credentials & Research Objectives)"
-          : "Optional: install Taxonomy PDF Triage for verbatim PDF auto-highlighting & Visual Books",
+          ? "Taxonomy Triage active (auto-inheriting credentials & Research Objectives)"
+          : "Optional: install Taxonomy Triage for verbatim PDF & Note auto-highlighting & Visual Books",
       },
       {
         id: "constellation",
         label: "Constellation",
         active: true,
-        version: this.manifest?.version || "1.1.0",
+        version: this.manifest?.version || "1.7.0",
         tooltip: "Taxonomy Constellation active (cross-corpus Louvain clusters, Swanson A-B-C bridges & 5-Zone Murals)",
+      },
+      {
+        id: "provenance",
+        label: "Provenance",
+        active: Boolean(provPlugin),
+        version: (provPlugin && (provPlugin.version || provPlugin.manifest?.version)) || "",
+        tooltip: provPlugin
+          ? "Citation Provenance Auditor active (Layer 4 verbatim, locator & retraction integrity rings)"
+          : "Optional: install Citation Provenance Auditor for live retraction rings & draft verification",
       },
     ];
 

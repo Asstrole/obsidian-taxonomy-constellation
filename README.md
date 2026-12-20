@@ -1,4 +1,4 @@
-# Taxonomy Constellation for Obsidian (`v1.3.0`)
+# Taxonomy Constellation for Obsidian (`v1.7.0`)
 
 **Layer 3 of the Asstrole Researcher Suite**: a local-first, verbatim-grounded **cross-corpus epistemic synthesis and blind-spot discovery engine** for Obsidian (`Desktop + Mobile`, `isDesktopOnly: false`), powered by a zero-dependency pure-JavaScript core (`src/core/constellation-core.js`) shared with canonical `visual-book-core.js`.
 
@@ -18,14 +18,21 @@ Because the Researcher Suite codes passages across a **9-slot semantic taxonomy*
 
 ---
 
+## What's New in `v1.7.0` (Closed-Loop Layer 4 Provenance, Hydrated `.base` Views & Drawer Synthesis)
+
+- **💾 Living `.base` Hydration:** One-click **`💾 Hydrate .base Properties`** writes `tct_cluster`, `tct_design`, `tct_sample_n`, `tct_maverick`, and `tct_open_gaps` to source notes while preserving Layer 4 `tct_audit` statuses.
+- **🛡️ Live Layer 4 Integrity Rings & Reviewer #2 Metric #7:** Surfaces retracted (`crimson double ring`) and concern/preprint-upgraded (`dashed amber ring`) nodes directly from `Citation Provenance Auditor` (`window.__researcherSuiteRegistry`) and flags corpus risk in Reviewer #2.
+- **🎯 / 🔭 In-Drawer AI Synthesis Previews:** Displays verified Track A scaffolds and Track B Epoché hypotheses directly in the Corpus Overview drawer without requiring export.
+- **Fixed:** ZotFlow IndexedDB `raw.data` unwrapping, `[!tnt-1..9]` `lineStart` indexing, `[!zotflow-` prefilter drop, cross-library `dc:relation` URL resolution, and Obsidian 1.13+ `getSettingDefinitions()`.
+
 ## What's New in `v1.3.0` (Live `📡 Research Radar` Registry Bridge)
 
-- **📡 Read-Only `getEgoNeighbors(keyOrPath)` API on `window.__researcherSuiteRegistry`:** Streams cached Swanson Bridges, Dialectical Clashes, Gap → Finding arcs, Method Twins, and paired verbatim Dual-Quotes directly into `Taxonomy PDF Triage 1.18.0`'s right-sidebar **`📡 Research Radar`** Mini Ego-Constellation SVG.
+- **📡 Read-Only `getEgoNeighbors(keyOrPath)` API on `window.__researcherSuiteRegistry`:** Streams cached Swanson Bridges, Dialectical Clashes, Gap → Finding arcs, Method Twins, and paired verbatim Dual-Quotes directly into `Taxonomy Triage`'s right-sidebar **`📡 Research Radar`** Mini Ego-Constellation SVG.
 - **🌌 `focusPaper(keyOrPath)` & `ConstellationView.focusSource(sourceId)`:** Clicking **`🌌 Expand`** in Research Radar opens Taxonomy Constellation centered directly on that exact paper node with its Provenance Drawer open.
 
 ## What's New in `v1.2.0` (Researcher Suite Command Center Integration)
 
-- **🎛️ 1-Click Command Center Launcher & Live Sync:** Click **`🎛️ Command Center`** in the Constellation top toolbar (or run `constellation-open-command-center`) to jump directly into the **Researcher Suite Command Center** (`Taxonomy PDF Triage 1.13.0+`), with live refresh whenever objectives or palettes change.
+- **🎛️ 1-Click Command Center Launcher & Live Sync:** Click **`🎛️ Command Center`** in the Constellation top toolbar (or run `constellation-open-command-center`) to jump directly into the **Researcher Suite Command Center** (`Taxonomy Triage`), with live refresh whenever objectives or palettes change.
 - **🎯 Per-Objective Track A Arming (`enabledInConstellation`):** `resolveActiveProfiles()` honors per-objective Track A vs. Epoché toggles set in the Command Center without archiving or disabling objectives in Batch Triage.
 - **🛰️ Extensible Suite Registry (`window.__researcherSuiteRegistry`):** Automatically registers Constellation (Layer 3) on load and unregisters on unload for unified Suite Cockpit visibility and atomic palette broadcasts.
 
@@ -52,7 +59,7 @@ Constellation separates confirmatory literature-review alignment from explorator
 | :--- | :--- | :--- |
 | **Research Goal** | Test how your corpus supports, complicates, or leaves thin coverage across your Research Objectives & Analytical Lenses. | Bracket (*epoché*) all prior hypotheses to uncover unasked questions, cross-silo clashes, Maverick outliers, and Swanson A-B-C bridges. |
 | **Canvas Visuals** | Highlights objective-aligned papers with custom-colored corona halos and displays the **Objective Lens Saturation Scorecard**. | Removes objective coronas so Louvain community topology, Broker stars (`★`), Maverick dashed orbits, and UV invisible lines dominate. |
-| **Objective Firewall** | Passes active Research Objectives (auto-inherited from `Taxonomy PDF Triage` or Discipline Presets) into optional Track A synthesis. | **Hard Code Firewall:** `stripObjectivesForEpoche()` removes all `[!tnt-objective]` tags; `buildTrackBEpochePrompt()` throws a `TypeError` if any Research Objectives are supplied. |
+| **Objective Firewall** | Passes active Research Objectives (auto-inherited from `Taxonomy Triage` or Discipline Presets) into optional Track A synthesis. | **Hard Code Firewall:** `stripObjectivesForEpoche()` removes all `[!tnt-objective]` tags; `buildTrackBEpochePrompt()` throws a `TypeError` if any Research Objectives are supplied. |
 | **Anti-Hallucination Gate** | Verifies every Evidence Matrix cell against source-bound `atomId`s, enforces single-lab $N_{\text{eff}}$ checks, and requires `≥ 2` works per thematic section. | Unconditionally drops any emergent bridge, tension, or thesis citing fewer than **2 surviving verbatim `atomId`s across distinct canonical works**. |
 
 ---
@@ -88,7 +95,7 @@ Clicking **`📌 Insert Dialectical Pair`** inserts a citation-ready callout dir
 5. **Prior-Work Foil Exclusion & Intra-Paper Caveat Binding:** Excludes literature-review foils (`"While early scholars claimed..."`) from representing an author's own finding, and binds same-paper `Slot 2/7` caveats directly onto `Slot 4` findings.
 
 ### 4. Serendipity Dice (`🎲`) & Reviewer #2 Stress-Test (`🦉`)
-- **🎲 Serendipity Dice:** Picks 2 unlinked papers from opposite clusters, draws an electric-violet collision arc, generates a role-specific *Forced Collision* prompt, and offers 1-click **`🎯 Save as Research Objective`** (saving to `_Research_Objectives/` and syncing live into `Taxonomy PDF Triage`).
+- **🎲 Serendipity Dice:** Picks 2 unlinked papers from opposite clusters, draws an electric-violet collision arc, generates a role-specific *Forced Collision* prompt, and offers 1-click **`🎯 Save as Research Objective`** (saving to `_Research_Objectives/` and syncing live into `Taxonomy Triage`).
 - **🦉 Reviewer #2 Stress-Test:** Zero-token deterministic 6-metric audit (*Methodological Monoculture HHI*, *Critique Starvation*, *Theoretical Name-Dropping*, *Temporal Myopia*, *Silo Insularity*, *Unanswered Slot 7 Graveyard*) plus optional Hostile Referee AI Q&A. *(Shortcut: triple-click the `✅ Healthy` badge in the toolbar!)*
 
 ---
@@ -118,7 +125,7 @@ Click **`📤 Export`** in `ConstellationView` to generate zero-overlap cross-co
 
 Click **`📂 Scope`** in `ConstellationView` to harvest from any source without duplicating files:
 - **Current Folder / Pick Vault Folder / Multi-Select Notes / Whole Vault:** Parses `[!tnt-1..9]` callouts (keeping LLM `**Takeaways**` separate from verbatim atoms), `<mark>`, colored `<span>`/`<u>`, Cross-Code layered spans, and tag-depth-balanced ZotFlow `data-annotation` spans.
-- **From Batch Triage Report (`_Triage_Reports/`):** Resolves every linked paper in a `Taxonomy PDF Triage` run report and reloads its embedded `tpt-methodology-pack-v1` Research Objectives automatically.
+- **From Batch Triage Report (`_Triage_Reports/`):** Resolves every linked paper in a `Taxonomy Triage` run report and reloads its embedded `tpt-methodology-pack-v1` Research Objectives automatically.
 - **ZotFlow IndexedDB (`zotflow-dev`) & Zotero 7 Local API (`http://localhost:23119`):** Uses streaming `openCursor()` (never `.getAll()`) and supports both Personal and Group Library `zotero://open-pdf/groups/<id>/...` URIs.
 
 ---
@@ -177,7 +184,7 @@ npm test
 Taxonomy Constellation works 100% standalone and pairs seamlessly with:
 - **Layer 0:** **[ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge)** (Zotero 7 split-pane reader & deep-link transport)
 - **Layer 1:** **[Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker)** & **[for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)** (`v1.10.0`, 9-color semantic coding & Summary Cards)
-- **Layer 2:** **[Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage)** & **[for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage)** (`v1.10.0`, verbatim-verified AI PDF/Markdown coding, 5 Discipline Packs, 4 Topologies & 4 Atelier Themes)
+- **Layer 2:** **[Taxonomy Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage)** & **[for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage)** (verbatim-verified AI PDF & Markdown coding, 5 Discipline Packs, 4 Topologies & 4 Atelier Themes)
 
 ## License
 

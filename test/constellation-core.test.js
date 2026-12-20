@@ -1051,3 +1051,80 @@ test("v1.6.0 ZotFlow monolithic notes resolve creators, PDF attachment keys, scr
   assert.equal(digest.matched, true);
   assert.ok(digest.markdownContent.includes("constellation_extracted_child: true"));
 });
+
+test("1.7.0: harvestZotFlowRecords unwraps nested raw.data, [!tnt-*] lineStart accurate, hydration map & Reviewer #2 Metric #7", () => {
+  // 1. Nested ZotFlow IDB payload (record.raw.data)
+  const harvested = Core.harvestZotFlowRecords({
+    items: [
+      {
+        libraryID: 1,
+        key: "PARENT01",
+        itemType: "journalArticle",
+        trashed: 0,
+        raw: {
+          data: {
+            title: "Nested Provenance Study",
+            date: "2024",
+            DOI: "10.1234/nested.1",
+            creators: [{ firstName: "Ada", lastName: "Lovelace" }],
+          },
+        },
+      },
+      {
+        libraryID: 1,
+        key: "PDFATT99",
+        parentItem: "PARENT01",
+        itemType: "attachment",
+        trashed: 0,
+        raw: { data: { contentType: "application/pdf", filename: "nested.pdf" } },
+      },
+      {
+        libraryID: 1,
+        key: "ANNKEY01",
+        parentItem: "PDFATT99",
+        itemType: "annotation",
+        trashed: 0,
+        raw: {
+          data: {
+            annotationType: "highlight",
+            annotationColor: "#5FB236",
+            annotationText: "Nested ZotFlow IndexedDB records must unwrap cleanly for graph synthesis.",
+            annotationPageLabel: "11",
+            annotationPosition: { pageIndex: 10 },
+          },
+        },
+      },
+    ],
+  });
+  assert.equal(harvested.length, 1);
+  assert.equal(harvested[0].source.title, "Nested Provenance Study");
+  assert.equal(harvested[0].atoms.length, 1);
+  assert.equal(harvested[0].atoms[0].pageLabel, "11");
+
+  // 2. [!tnt-*] quoteStartLine preserved across sub-bullets
+  const tntMd = [
+    "---",
+    "title: Test Note",
+    "year: 2025",
+    "---",
+    "> [!tnt-4] Findings",
+    '> - "Empirical signals stabilize buyer judgment." — [p. 4](zotero://open-pdf/library/items/PDFATT99?page=4)',
+    ">   - *[AI] High relevance finding.*",
+    ">   - *Note:* Key benchmark quote.",
+  ].join("\n");
+  const mdRes = Core.harvestObsidianMarkdownNote(tntMd, { path: "Lit/Test.md" });
+  assert.equal(mdRes.atoms.length, 1);
+  assert.equal(mdRes.atoms[0].locator.lineStart, 6);
+  assert.equal(mdRes.atoms[0].locator.lineEnd, 8);
+
+  // 3. buildFrontmatterHydrationMap + Reviewer #2 Metric #7 when retracted source present
+  const { corpus, offlineGraph } = Core.buildStarterDemoCorpus();
+  corpus.sources[0].obsidian.primaryNotePath = "Lit/First.md";
+  corpus.sources[0].auditHealth = "retracted";
+  const hMap = Core.buildFrontmatterHydrationMap(corpus, offlineGraph);
+  assert.ok(hMap["Lit/First.md"]);
+  assert.equal(hMap["Lit/First.md"].tct_audit, "retracted");
+  const rev2 = Core.runReviewer2DeterministicAudit(corpus, offlineGraph);
+  const m7 = rev2.metrics.find((m) => m.id === "integrity-risk");
+  assert.ok(m7 && m7.severity === "fatal");
+});

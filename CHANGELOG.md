@@ -2,6 +2,24 @@
 
 All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidian-taxonomy-constellation`) are documented here.
 
+## 1.7.0 · 2026-12-20
+
+### Added
+- **Living `.base` Frontmatter Hydration (`src/core/constellation-core.js`, `src/main.js`):** Added `buildFrontmatterHydrationMap()` and **`💾 Hydrate .base Properties`** (in Export modal & Corpus Overview drawer) to write `tct_cluster`, `tct_design`, `tct_sample_n`, `tct_maverick`, and `tct_open_gaps` directly into source note YAML (preserving existing Layer 4 `tct_audit` statuses).
+- **Interactive Track A & Track B AI Synthesis Drawer (`src/main.js`):** Renders verified Track A `convergences` / `contradictions` / `thematicScaffolds` and Track B `emergentBridgeHypotheses` / `dialecticalTensions` / `gapFrontierVerdicts` / `unclaimedTheses` directly in the Corpus Overview drawer.
+- **Layer 4 Citation Provenance Integration (`src/core/constellation-core.js`, `src/main.js`):** Added the `Provenance` companion pill to the Suite Health Strip, live Layer 4 lookup via `window.__researcherSuiteRegistry`, crimson double caution rings (`retracted`) and dashed amber rings (`concern` / `preprint-upgraded`) on canvas nodes, and **Reviewer #2 Metric #7 (`Retracted / Stale Citation Risk`)** when flagged sources exist.
+- **Obsidian 1.13+ Settings Search (`src/main.js`):** Added `getSettingDefinitions()` to `ConstellationSettingTab`.
+
+### Fixed
+- **ZotFlow IndexedDB `raw.data` Unwrapping (`src/core/constellation-core.js`):** `harvestZotFlowRecords()` now unwraps nested `record.raw.data` / `record.data` payloads while preserving flat record compatibility.
+- **`[!tnt-1..9]` `lineStart` Accuracy (`src/core/constellation-core.js`):** Captures quote start line before advancing over `*[AI]*` / `*Note:*` sub-bullets.
+- **`[!zotflow-` Prefilter Drop (`src/main.js`):** Includes `[!zotflow-` callout-only notes during vault corpus harvesting.
+- **Cross-Library `dc:relation` Write-Back (`src/main.js`):** Computes `baseA` and `baseB` independently for personal ↔ group or cross-group links.
+- **Naming & Core Parity:** Restored 3-way `cmp -s` parity on `visual-book-core.js` with Triage and replaced remaining user-facing `"Taxonomy PDF Triage"` labels with **`Taxonomy Triage`** (preserving `taxonomy-pdf-triage` IDs and `tpt-*` keys).
+
+## 1.6.1 · 2026-12-19
+- Unified 76×46 Bento SVG branding logo across headers and README assets.
+
 ## 1.6.0 · 2026-12-19
 
 ### Added

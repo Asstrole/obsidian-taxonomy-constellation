@@ -1053,6 +1053,7 @@
               let aiRationale = "";
               let userComment = "";
               let isAiFirstPass = false;
+              const quoteStartLine = j + 1;
               let endLine = j + 1;
               while (j + 1 < lines.length && /^>\s{2,}-\s+/.test(lines[j + 1])) {
                 const sub = lines[j + 1].replace(/^>\s+-\s+/, "").trim();
@@ -1079,7 +1080,7 @@
                 zotflowUri: loc.zotflowUri,
                 zoteroAnnotationKey: loc.zoteroAnnotationKey,
                 zoteroAttachmentKey: loc.zoteroAttachmentKey,
-                lineStart: j + 1 - (endLine - (j + 1)),
+                lineStart: quoteStartLine,
                 lineEnd: endLine,
                 existingBlockId,
               });
@@ -1793,10 +1794,29 @@
     return out;
   }
 
+  // Normalize ZotFlow IndexedDB records: ZotFlow nests Zotero payloads under `record.raw.data`,
+  // while unit tests or legacy snapshots may supply flat item records.
+  function unwrapZotFlowRecord(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const d = (raw.raw && raw.raw.data) || raw.data || null;
+    if (!d || typeof d !== "object") return raw;
+    return Object.assign({}, d, {
+      libraryID: raw.libraryID != null ? raw.libraryID : d.libraryID,
+      groupID: raw.groupID != null ? raw.groupID : d.groupID,
+      key: raw.key || d.key,
+      itemKey: raw.itemKey || d.itemKey || raw.key || d.key,
+      parentItem: raw.parentItem != null ? raw.parentItem : d.parentItem,
+      itemType: raw.itemType || d.itemType,
+      trashed: raw.trashed != null ? raw.trashed : d.trashed,
+      deleted: raw.deleted != null ? raw.deleted : d.deleted,
+    });
+  }
+
   // Channel 4: ZotFlow zotflow-dev IndexedDB normalized records
   function harvestZotFlowRecords(records = {}, opts = {}) {
     const slots = resolveSlotsList(opts.taxonomy);
-    const items = Array.isArray(records) ? records : Array.isArray(records.items) ? records.items : [];
+    const rawItems = Array.isArray(records) ? records : Array.isArray(records.items) ? records.items : [];
+    const items = rawItems.map(unwrapZotFlowRecord).filter(Boolean);
     const libraries = Array.isArray(records.libraries) ? records.libraries : [];
     const libById = new Map();
     for (const lib of libraries) {
@@ -5240,6 +5260,29 @@
       { id: "silo-insularity", name: "Silo Insularity", value: zeroCiteHoles.length, severity: m5Severity, commentary: m5Comment },
       { id: "open-gap-graveyard", name: "Unanswered Slot 7 Graveyard", value: openFrontiers.length, severity: m6Severity, commentary: m6Comment, topOpenFrontiers: topOpen },
     ];
+
+    // 7. Retracted / Stale Citation Risk (emitted when Layer 4 tct_audit flags retracted, concern, or preprint-upgraded sources)
+    const retractedSources = sources.filter((s) => String(s.auditHealth || "").toLowerCase() === "retracted");
+    const flaggedSources = sources.filter((s) => {
+      const h = String(s.auditHealth || "").toLowerCase();
+      return h === "concern" || h === "erratum" || h === "preprint-upgraded";
+    });
+    if (retractedSources.length > 0 || flaggedSources.length > 0) {
+      const m7Severity = retractedSources.length > 0 ? "fatal" : "vulnerable";
+      const parts = [];
+      if (retractedSources.length) parts.push(`${retractedSources.length} retracted (${retractedSources.map((s) => s.displayAuthorYear || s.title || s.sourceId).join(", ")})`);
+      if (flaggedSources.length) parts.push(`${flaggedSources.length} concern/preprint-upgraded (${flaggedSources.map((s) => s.displayAuthorYear || s.title || s.sourceId).join(", ")})`);
+      metrics.push({
+        id: "integrity-risk",
+        name: "Retracted / Stale Citation Risk",
+        value: retractedSources.length + flaggedSources.length,
+        severity: m7Severity,
+        commentary:
+          m7Severity === "fatal"
+            ? `Integrity alert from Citation Provenance Auditor: corpus includes ${parts.join("; ")}. Verify or remove retracted claims before submission.`
+            : `Citation currency warning: corpus includes ${parts.join("; ")}. Review notices or upgrade superseded preprints.`,
+      });
+    }
 
     const fatalCount = metrics.filter((m) => m.severity === "fatal").length;
     const vulnCount = metrics.filter((m) => m.severity === "vulnerable").length;
@@ -9141,6 +9184,45 @@
     return "\uFEFF" + rows.join("\r\n") + "\r\n";
   }
 
+  /** Build per-note YAML property map matching exportObsidianBaseYAML() columns. */
+  function buildFrontmatterHydrationMap(corpus, offlineGraph) {
+    const out = {};
+    const sources = (corpus && Array.isArray(corpus.sources)) ? corpus.sources : [];
+    const graph = offlineGraph || {};
+    const clusterById = new Map();
+    for (const c of graph.communities || []) {
+      const label = c.label || c.id || "";
+      for (const sid of c.memberSourceIds || c.sourceIds || []) clusterById.set(sid, label);
+    }
+    const maverickSet = new Set(
+      (graph.mavericks || []).map((m) => (typeof m === "string" ? m : m && m.sourceId)).filter(Boolean)
+    );
+    const openGapCount = new Map();
+    for (const g of graph.openFrontiers || []) {
+      const sid = g && (g.sourceId || g.gapSourceId);
+      if (sid) openGapCount.set(sid, (openGapCount.get(sid) || 0) + 1);
+    }
+    for (const g of graph.gapMatches || []) {
+      if (g && g.status === "persistent-open-frontier" && g.gapSourceId) {
+        if (!openGapCount.has(g.gapSourceId)) openGapCount.set(g.gapSourceId, 1);
+      }
+    }
+    for (const s of sources) {
+      const notePath = s && s.obsidian && s.obsidian.primaryNotePath;
+      if (!notePath) continue;
+      const sampleN = s.methodProfile && s.methodProfile.sampleN != null && s.methodProfile.sampleN !== "" ? s.methodProfile.sampleN : "";
+      out[notePath] = {
+        tct_cluster: clusterById.get(s.sourceId) || "",
+        tct_design: (s.methodProfile && s.methodProfile.designClass) || "unknown",
+        tct_sample_n: sampleN,
+        tct_maverick: maverickSet.has(s.sourceId),
+        tct_open_gaps: openGapCount.get(s.sourceId) || 0,
+        tct_audit: String(s.auditHealth || "healthy"),
+      };
+    }
+    return out;
+  }
+
   function exportObsidianBaseYAML({ scopeFolder = "_Literature_Notes", scopeName = "Corpus" } = {}) {
     const cleanFolder = String(scopeFolder || "").replace(/^\/+|\/+$/g, "").replace(/"/g, '\\"');
     const filterLine = cleanFolder ? `  - file.inFolder("${cleanFolder}")` : '  - file.ext == "md"';
@@ -10465,6 +10547,7 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     formatLiteratureScaffoldMD,
     formatSynthesisReportMD,
     exportCorpusMatrixCSV,
+    buildFrontmatterHydrationMap,
     exportObsidianBaseYAML,
     renderStandaloneAdvisorBriefHTML,
     renderConstellationBentoBannerSVG,

@@ -197,15 +197,16 @@ function renderAporiaAtelierEmblemSVG(theme = "dark", size = 16) {
 
 function appendTctAporiaAtelierMark(parent, label = "Taxonomy Constellation", { iconOnly = false, inModal = false } = {}) {
   if (!parent) return null;
-  const theme = getTctUiTheme();
+  const hostDoc = parent.ownerDocument || (typeof document !== "undefined" ? document : null);
+  const theme = getTctUiTheme(hostDoc);
   const mark = parent.createSpan({ cls: `tct-aa-mark${iconOnly ? " is-icon-only" : ""}${inModal ? " is-in-modal" : ""}` });
   const tipBase = `Aporia Atelier · Scholarly Research Suite — ${label}`;
   mark.setAttribute("aria-label", tipBase);
   mark.setAttribute("data-tooltip-position", "top");
   appendSafeTctLogoSvg(mark, renderAporiaAtelierEmblemSVG(theme, iconOnly ? 18 : 15));
   if (!iconOnly) mark.createSpan({ cls: "tct-aa-mark-txt", text: "Aporia Atelier" });
-  const win = parent.ownerDocument && parent.ownerDocument.defaultView;
-  const appRef = (win && win.app) || (typeof window !== "undefined" && window.app) || null;
+  const win = hostDoc && hostDoc.defaultView;
+  const appRef = (win && (win.app || (win.opener && win.opener.app))) || (typeof window !== "undefined" && window.app) || null;
   const cmds = appRef && appRef.commands && appRef.commands.commands;
   const targetCmd = cmds && cmds["taxonomy-pdf-triage:open-command-center"]
     ? "taxonomy-pdf-triage:open-command-center"
@@ -4976,6 +4977,12 @@ const SynthesisMatrixBasesView = BasesViewBase
         this._compactOverride = null;
         this._noteHarvestCache = new Map();
         this._renderSeq = 0;
+        this._topHeaderHostEl = null;
+        if (typeof this.register === "function") {
+          this.register(() => {
+            this._destroyTopHeader({ removeHost: true });
+          });
+        }
         if (
           typeof this.registerEvent === "function" &&
           this.app &&
@@ -4988,6 +4995,111 @@ const SynthesisMatrixBasesView = BasesViewBase
             })
           );
         }
+      }
+
+      onunload() {
+        this._destroyTopHeader({ removeHost: true });
+        if (BasesViewBase && BasesViewBase.prototype && typeof BasesViewBase.prototype.onunload === "function") {
+          BasesViewBase.prototype.onunload.call(this);
+        }
+      }
+
+      _destroyTopHeader({ removeHost = false } = {}) {
+        const host = this._topHeaderHostEl;
+        if (!host) return;
+        try {
+          if (typeof host.querySelectorAll === "function") {
+            const uheads = host.querySelectorAll(".aa-uhead");
+            for (const u of uheads) {
+              if (u && typeof u.__aaDestroyFloatingDock === "function") {
+                u.__aaDestroyFloatingDock();
+              }
+            }
+          }
+          if (typeof host.empty === "function") host.empty();
+          else while (host.firstChild) host.removeChild(host.firstChild);
+        } catch (_) {}
+        if (removeHost) {
+          try {
+            if (typeof host.remove === "function") host.remove();
+            else if (host.parentNode) host.parentNode.removeChild(host);
+          } catch (_) {}
+          this._topHeaderHostEl = null;
+        }
+      }
+
+      _resolveHostBasesContext() {
+        const root = this.containerEl;
+        const viewContentEl =
+          root && typeof root.closest === "function" ? root.closest(".view-content") : null;
+        let hostLeaf = null;
+        let hostView = null;
+        let baseFile = null;
+        try {
+          const ws = this.app && this.app.workspace;
+          if (ws && typeof ws.iterateAllLeaves === "function" && root) {
+            ws.iterateAllLeaves((leaf) => {
+              if (hostLeaf) return;
+              const v = leaf && leaf.view;
+              const cEl = v && v.containerEl;
+              if (cEl && typeof cEl.contains === "function" && cEl.contains(root)) {
+                hostLeaf = leaf;
+                hostView = v;
+              }
+            });
+          }
+          if (hostView && hostView.file instanceof TFile) {
+            baseFile = hostView.file;
+          } else if (this.controller && this.controller.file instanceof TFile) {
+            baseFile = this.controller.file;
+          }
+        } catch (_) {}
+        return { viewContentEl, hostLeaf, hostView, baseFile };
+      }
+
+      async _copyBaseFilePath(baseFile, sourceEl = null) {
+        if (!baseFile || !baseFile.path) return false;
+        const hostDoc = (sourceEl && sourceEl.ownerDocument) || (this.containerEl && this.containerEl.ownerDocument) || null;
+        let copied = false;
+        if (PipelineGuideUI && typeof PipelineGuideUI.copyTextInHostWindow === "function") {
+          copied = await PipelineGuideUI.copyTextInHostWindow(sourceEl || this.containerEl, baseFile.path);
+        }
+        if (PipelineGuideUI && typeof PipelineGuideUI.showWindowAwareNotice === "function") {
+          PipelineGuideUI.showWindowAwareNotice(
+            hostDoc,
+            copied ? `Copied path: ${baseFile.path}` : baseFile.path
+          );
+        } else {
+          new Notice(copied ? `Copied path: ${baseFile.path}` : baseFile.path);
+        }
+        return copied;
+      }
+
+      async _revealBaseFileInExplorer(baseFile, sourceEl = null) {
+        if (!baseFile) return;
+        const hostDoc = (sourceEl && sourceEl.ownerDocument) || (this.containerEl && this.containerEl.ownerDocument) || null;
+        try {
+          const ws = this.app && this.app.workspace;
+          let feLeaf = ws && typeof ws.getLeavesOfType === "function" ? (ws.getLeavesOfType("file-explorer") || [])[0] : null;
+          if (!feLeaf && this.app && this.app.commands && typeof this.app.commands.executeCommandById === "function") {
+            this.app.commands.executeCommandById("file-explorer:open");
+            feLeaf = ws && typeof ws.getLeavesOfType === "function" ? (ws.getLeavesOfType("file-explorer") || [])[0] : null;
+          }
+          if (feLeaf) {
+            if (ws && typeof ws.revealLeaf === "function") {
+              await ws.revealLeaf(feLeaf);
+            }
+            if (feLeaf.view && typeof feLeaf.view.revealInFolder === "function") {
+              feLeaf.view.revealInFolder(baseFile);
+              focusRevealedTctLeaf(feLeaf, hostDoc, "File Explorer");
+              if (PipelineGuideUI && typeof PipelineGuideUI.showWindowAwareNotice === "function") {
+                PipelineGuideUI.showWindowAwareNotice(hostDoc, `Revealed ${baseFile.path} in File Explorer.`);
+              }
+              return;
+            }
+          }
+        } catch (_) {}
+        await this._copyBaseFilePath(baseFile, sourceEl);
       }
 
       onDataUpdated() {
@@ -5124,25 +5236,185 @@ const SynthesisMatrixBasesView = BasesViewBase
             ? "PROPERTIES LENS"
             : "9-SLOT CHROMATIC LENS";
 
-        // ── Recessed L3 Violet Precision-Instrument Command Bezel ──
-        const header = wrap.createDiv({ cls: "tct-bases-header" });
-        const brandLeft = header.createDiv({ cls: "tct-bases-brand-left" });
-        const logoCol = brandLeft.createDiv({ cls: "tct-bases-logo-col" });
-        const logoHost = logoCol.createDiv({ cls: "tct-bases-logo-svg" });
-        appendSafeTctLogoSvg(logoHost, renderConstellationLogoBentoSVG(uiTheme));
-        if (PipelineGuideUI && typeof PipelineGuideUI.appendPipelineStagePill === "function") {
-          PipelineGuideUI.appendPipelineStagePill(logoCol, this.app, "l3", {
-            micro: true,
-            microLabel: "MATRIX",
-          });
+        // ── Top Unified Workspace Header (above Obsidian .bases-header toolbar) ──
+        const { viewContentEl, hostView, baseFile } = this._resolveHostBasesContext();
+        let topHeaderHost = this._topHeaderHostEl;
+        if (viewContentEl) {
+          if (!topHeaderHost || topHeaderHost.parentElement !== viewContentEl) {
+            this._destroyTopHeader({ removeHost: true });
+            topHeaderHost = hostDoc.createElement("div");
+            topHeaderHost.className = "tct-brand-bar tct-bases-top-uhead-host";
+            viewContentEl.insertBefore(topHeaderHost, viewContentEl.firstChild || null);
+            this._topHeaderHostEl = topHeaderHost;
+          } else {
+            this._destroyTopHeader({ removeHost: false });
+          }
+          // Ensure host stays at very top of .view-content above .bases-header
+          if (viewContentEl.firstChild !== topHeaderHost) {
+            viewContentEl.insertBefore(topHeaderHost, viewContentEl.firstChild);
+          }
+        } else {
+          this._destroyTopHeader({ removeHost: true });
+          topHeaderHost = wrap.createDiv({ cls: "tct-brand-bar tct-bases-top-uhead-host is-inline-fallback" });
         }
 
-        const brandStack = brandLeft.createDiv({ cls: "tct-bases-brand-stack" });
-        const titleRow = brandStack.createDiv({ cls: "tct-bases-title-row" });
-        titleRow.createSpan({ cls: "tct-bases-title", text: "SYNTHESIS MATRIX" });
-        titleRow.createSpan({ cls: "tct-bases-kicker", text: lensKicker });
+        let statsParent = null;
+        if (PipelineGuideUI && typeof PipelineGuideUI.renderUnifiedHeader === "function") {
+          const uhead = PipelineGuideUI.renderUnifiedHeader(topHeaderHost, this.app, {
+            variant: "workspace",
+            extraClass: "tct-brand-top tct-bases-top-uhead",
+            logoClass: "tct-logo-graphic",
+            titleClass: "tct-brand-title",
+            rightClass: "tct-brand-right",
+            dockClass: "tct-suite-dock",
+            tone: "constellation",
+            stageId: "l3",
+            microLabel: "MATRIX",
+            selfTarget: "synthesis-matrix",
+            bentoSvg: renderConstellationLogoBentoSVG(uiTheme),
+            title: "Synthesis Matrix",
+            theme: uiTheme,
+            navView: hostView || this,
+          });
+          if (uhead && uhead.logoHostEl) {
+            if (typeof uhead.logoHostEl.empty === "function") uhead.logoHostEl.empty();
+            else while (uhead.logoHostEl.firstChild) uhead.logoHostEl.removeChild(uhead.logoHostEl.firstChild);
+            appendSafeTctLogoSvg(uhead.logoHostEl, renderConstellationLogoBentoSVG(uiTheme));
+          }
+          const subrow = (uhead && uhead.subrowEl) || topHeaderHost.createDiv({ cls: "tct-bases-uhead-subrow" });
+          subrow.addClass("tct-bases-uhead-subrow");
+          if (baseFile && baseFile.path) {
+            const pathChip = subrow.createEl("button", {
+              type: "button",
+              cls: "tct-bases-path-chip",
+            });
+            const pathTip = `${baseFile.path} · Click to reveal in File Explorer · Right-click or Alt+click to copy path`;
+            pathChip.setAttribute("aria-label", pathTip);
+            setObsTip(pathChip, pathTip);
+            const folderIco = pathChip.createSpan({ cls: "tct-bases-path-chip-ico" });
+            if (typeof setIcon === "function") setIcon(folderIco, "folder");
+            pathChip.createSpan({ cls: "tct-bases-path-chip-txt", text: baseFile.path });
+            pathChip.addEventListener("click", (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              if (ev.altKey) {
+                void this._copyBaseFilePath(baseFile, pathChip);
+                return;
+              }
+              void this._revealBaseFileInExplorer(baseFile, pathChip);
+            });
+            pathChip.addEventListener("contextmenu", (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              void this._copyBaseFilePath(baseFile, pathChip);
+            });
+          }
+          statsParent = subrow;
 
-        const stats = brandStack.createDiv({ cls: "tct-bases-stats" });
+          const brandRight = uhead && uhead.rightEl;
+          if (brandRight) {
+            if (typeof PipelineGuideUI.appendBetaBadge === "function") {
+              PipelineGuideUI.appendBetaBadge(brandRight, this.app, {
+                sourcePluginId: "taxonomy-constellation",
+                sourcePluginName: "Taxonomy Constellation",
+              });
+            }
+            if (typeof PipelineGuideUI.appendSuiteDoctorButton === "function") {
+              PipelineGuideUI.appendSuiteDoctorButton(brandRight, this.app, {
+                compact: true,
+                sourcePluginId: "taxonomy-constellation",
+                sourcePluginName: "Taxonomy Constellation",
+              });
+            }
+            const quickGuideBtn = brandRight.createEl("button", {
+              type: "button",
+              cls: "aa-guide-icon-btn is-compact",
+            });
+            quickGuideBtn.setAttribute("aria-label", "How to Read Your Constellation & Synthesis Matrix Guide");
+            if (typeof PipelineGuideUI.mountGuideQuestionIcon === "function") {
+              PipelineGuideUI.mountGuideQuestionIcon(quickGuideBtn, 13);
+            } else {
+              quickGuideBtn.textContent = "?";
+            }
+            setObsTip(quickGuideBtn, "How to Read Your Constellation & Synthesis Matrix Guide");
+            quickGuideBtn.addEventListener("click", () => {
+              openTctModal(
+                new HowToReadConstellationModal(this.app, this.plugin, async () => {
+                  const view = await this.plugin.activateView(quickGuideBtn);
+                  if (view) {
+                    view.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
+                  }
+                }),
+                quickGuideBtn
+              );
+            });
+            appendTctAporiaAtelierMark(brandRight, "Synthesis Matrix", { iconOnly: true });
+
+            const moreBtn = brandRight.createEl("button", {
+              type: "button",
+              cls: "tct-header-more-btn aa-ws-nav-btn",
+            });
+            moreBtn.setAttribute("aria-label", "More options");
+            if (typeof setIcon === "function") setIcon(moreBtn, "more-vertical");
+            else moreBtn.textContent = "⋮";
+            setObsTip(moreBtn, "More options (file, view & pane actions)");
+            moreBtn.addEventListener("click", (ev) => {
+              const extraItems = [];
+              if (baseFile) {
+                extraItems.push(
+                  {
+                    title: "Reveal .base File in File Explorer",
+                    icon: "folder-search",
+                    onClick: () => {
+                      void this._revealBaseFileInExplorer(baseFile, moreBtn);
+                    },
+                  },
+                  {
+                    title: "Copy .base File Path",
+                    icon: "copy",
+                    onClick: () => {
+                      void this._copyBaseFilePath(baseFile, moreBtn);
+                    },
+                  }
+                );
+              }
+              extraItems.push({
+                title: "Open Interactive Taxonomy Constellation",
+                icon: "sparkles",
+                onClick: () => this.plugin.activateView(moreBtn),
+              });
+              const targetPaneView = hostView || this;
+              if (typeof PipelineGuideUI.openWorkspaceMoreMenu === "function") {
+                PipelineGuideUI.openWorkspaceMoreMenu(this.app, targetPaneView, ev, {
+                  Menu: typeof Menu === "function" ? Menu : undefined,
+                  anchorEl: moreBtn,
+                  sourcePluginId: "taxonomy-constellation",
+                  sourcePluginName: "Taxonomy Constellation",
+                  items: extraItems,
+                });
+                return;
+              }
+              if (typeof Menu !== "function") return;
+              const menu = new Menu();
+              if (typeof menu.addItem === "function") {
+                for (const xi of extraItems) {
+                  menu.addItem((it) => it.setTitle(xi.title).setIcon(xi.icon).onClick(xi.onClick));
+                }
+              }
+              if (targetPaneView && typeof targetPaneView.onPaneMenu === "function") {
+                targetPaneView.onPaneMenu(menu, "more-options");
+              }
+              menu.showAtMouseEvent(ev);
+            });
+          }
+        }
+
+        // ── Matrix Lens & Action Sub-Bar (directly below Obsidian's Sort/Group/Filter .bases-header) ──
+        const lensBar = wrap.createDiv({ cls: "tct-bases-lens-bar" });
+        const lensLeft = lensBar.createDiv({ cls: "tct-bases-lens-left" });
+        lensLeft.createSpan({ cls: "tct-bases-kicker", text: lensKicker });
+
+        const stats = (statsParent || lensLeft).createDiv({ cls: "tct-bases-stats" });
         const mkStat = (numText, lblText, toneCls = "") => {
           const sp = stats.createSpan({ cls: `tct-bases-stat-pill${toneCls ? ` ${toneCls}` : ""}` });
           sp.createSpan({ cls: "tct-bases-stat-val", text: String(numText) });
@@ -5172,8 +5444,7 @@ const SynthesisMatrixBasesView = BasesViewBase
           okP.createSpan({ cls: "tct-bases-stat-lbl", text: "verified" });
         }
 
-        const acts = header.createDiv({ cls: "tct-bases-actions" });
-        const modeSeg = acts.createDiv({ cls: "tct-bases-mode-seg" });
+        const modeSeg = lensLeft.createDiv({ cls: "tct-bases-mode-seg" });
         [
           ["slots", "9 Slots", "Show 9-slot chromatic coding counts & passage drill-down"],
           ["objectives", "Objectives", "Align coded passages against active Research Objectives"],
@@ -5196,6 +5467,7 @@ const SynthesisMatrixBasesView = BasesViewBase
           });
         });
 
+        const acts = lensBar.createDiv({ cls: "tct-bases-actions" });
         const denseBtn = acts.createEl("button", {
           type: "button",
           cls: `tct-bases-icon-btn${compactRows ? " is-active" : ""}`,

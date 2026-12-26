@@ -147,10 +147,30 @@ function renderTctSuiteIconDock(host, app, selfTarget) {
 function appendSafeTctLogoSvg(host, svgMarkup) {
   if (!host || !svgMarkup || typeof DOMParser !== "function") return;
   try {
+    const doc = host.ownerDocument || (typeof document !== "undefined" ? document : null);
+    if (doc && doc.URL !== doc.baseURI && /(?:linearGradient|radialGradient)\b/i.test(svgMarkup) && typeof doc.createElementNS === "function") {
+      const mVb = /viewBox="([^"]+)"/.exec(svgMarkup);
+      const mW = /\bwidth="([^"]+)"/.exec(svgMarkup);
+      const mH = /\bheight="([^"]+)"/.exec(svgMarkup);
+      const vbParts = mVb ? mVb[1].trim().split(/[\s,]+/) : ["0", "0", "76", "46"];
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = doc.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", mVb ? mVb[1] : "0 0 76 46");
+      if (mW) svg.setAttribute("width", mW[1]);
+      if (mH) svg.setAttribute("height", mH[1]);
+      svg.setAttribute("role", "img");
+      const img = doc.createElementNS(ns, "image");
+      img.setAttribute("href", "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgMarkup));
+      img.setAttribute("width", vbParts[2] || (mW ? mW[1] : "76"));
+      img.setAttribute("height", vbParts[3] || (mH ? mH[1] : "46"));
+      svg.appendChild(img);
+      host.appendChild(svg);
+      return;
+    }
     const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
     const svgRoot = parsed && parsed.documentElement;
-    if (svgRoot && svgRoot.nodeName.toLowerCase() === "svg") {
-      host.appendChild(host.ownerDocument.importNode(svgRoot, true));
+    if (svgRoot && svgRoot.nodeName.toLowerCase() === "svg" && doc) {
+      host.appendChild(doc.importNode(svgRoot, true));
     }
   } catch {
     // Graceful fallback if SVG parsing fails.
@@ -4916,6 +4936,34 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
 
 // ── Native Obsidian Bases Custom View (Wave 8.2) ────────────────────────────
 
+function resolveMatrixCycleMeta(fieldKey, rawVal) {
+  const clean = String(rawVal || "").trim();
+  if (!clean) return { label: "—", tone: "empty" };
+  const low = clean.toLowerCase();
+  if (low.includes("full_read") || low === "full read") return { label: "Full Read", tone: "emerald" };
+  if (low.includes("targeted_skim") || low === "targeted skim") return { label: "Skim", tone: "cyan" };
+  if (low.includes("parked")) return { label: "Parked", tone: "slate" };
+  if (low === "included") return { label: "Included", tone: "emerald" };
+  if (low === "screening") return { label: "Screening", tone: "cyan" };
+  if (low === "excluded") return { label: "Excluded", tone: "crimson" };
+  if (low === "supporting" || low === "confirming") return { label: "Supporting", tone: "emerald" };
+  if (low === "contrasting" || low === "discrepant") return { label: "Contrasting", tone: "amber" };
+  if (low === "methodological" || low === "extending") return { label: "Method.", tone: "cyan" };
+  if (low === "neutral") return { label: "Neutral", tone: "slate" };
+  return { label: clean.replace(/^\d+_/, "").replace(/_/g, " "), tone: "violet" };
+}
+
+function appendBasesBtnIcon(parent, iconName, fallbackChar = "") {
+  const ico = parent.createSpan({ cls: "tct-bases-ico" });
+  if (typeof setIcon === "function") {
+    setIcon(ico, iconName);
+  }
+  if (!ico.firstChild && fallbackChar) {
+    ico.textContent = fallbackChar;
+  }
+  return ico;
+}
+
 const SynthesisMatrixBasesView = BasesViewBase
   ? class SynthesisMatrixBasesView extends BasesViewBase {
       constructor(controller, containerEl, plugin) {
@@ -4924,8 +4972,22 @@ const SynthesisMatrixBasesView = BasesViewBase
         this.containerEl = containerEl;
         this.plugin = plugin;
         this.selectedCell = null;
+        this._columnModeOverride = null;
+        this._compactOverride = null;
         this._noteHarvestCache = new Map();
         this._renderSeq = 0;
+        if (
+          typeof this.registerEvent === "function" &&
+          this.app &&
+          this.app.workspace &&
+          typeof this.app.workspace.on === "function"
+        ) {
+          this.registerEvent(
+            this.app.workspace.on("css-change", () => {
+              this._renderMatrix();
+            })
+          );
+        }
       }
 
       onDataUpdated() {
@@ -4941,7 +5003,7 @@ const SynthesisMatrixBasesView = BasesViewBase
           const text = await this.app.vault.cachedRead(file);
           const tax = typeof this.plugin.resolveActiveTaxonomy === "function" ? this.plugin.resolveActiveTaxonomy() : null;
           const slots = (tax && Array.isArray(tax.slots) && tax.slots.length ? tax.slots : Core.DEFAULT_SLOTS);
-          const res = Core.harvestObsidianMarkdownNote(text, { path: file.path, slots });
+          const res = Core.harvestObsidianMarkdownNote(text, { path: file.path }, { taxonomy: slots });
           const slotCounts = {};
           const slotQuotes = {};
           for (const atom of res.atoms || []) {
@@ -4950,7 +5012,7 @@ const SynthesisMatrixBasesView = BasesViewBase
             slotCounts[sn] = (slotCounts[sn] || 0) + 1;
             if (!slotQuotes[sn]) slotQuotes[sn] = [];
             slotQuotes[sn].push({
-              text: atom.quote || atom.text || "",
+              text: atom.verbatimQuote || atom.quote || atom.text || "",
               pageLabel: atom.pageLabel || "",
               line: (atom.locator && atom.locator.lineStart) || 0,
             });
@@ -4977,11 +5039,28 @@ const SynthesisMatrixBasesView = BasesViewBase
         this._renderMatrix();
       }
 
+      _openFileInNewWindow(file) {
+        if (!file || !this.app || !this.app.workspace) return;
+        try {
+          const leaf =
+            typeof this.app.workspace.getLeaf === "function"
+              ? this.app.workspace.getLeaf("window")
+              : null;
+          if (leaf && typeof leaf.openFile === "function") {
+            void leaf.openFile(file);
+            return;
+          }
+        } catch (_) {}
+        this.app.workspace.openLinkText(file.path, "", true);
+      }
+
       async _renderMatrix() {
         const seq = ++this._renderSeq;
         const root = this.containerEl;
         if (!root || !this.data) return;
         root.empty();
+        const hostDoc = root.ownerDocument || (typeof document !== "undefined" ? document : null);
+        const uiTheme = getTctUiTheme(hostDoc);
         const wrap = root.createDiv({ cls: "tct-bases-matrix-root" });
 
         const entries = this.data && Array.isArray(this.data.data) ? this.data.data : [];
@@ -4996,6 +5075,8 @@ const SynthesisMatrixBasesView = BasesViewBase
             compactRows = Boolean(cfg.get("compactRows"));
           }
         } catch (_) {}
+        if (this._columnModeOverride) columnMode = this._columnModeOverride;
+        if (typeof this._compactOverride === "boolean") compactRows = this._compactOverride;
         if (compactRows) wrap.addClass("is-compact");
 
         const reg = typeof window !== "undefined" ? window.__researcherSuiteRegistry : null;
@@ -5035,31 +5116,119 @@ const SynthesisMatrixBasesView = BasesViewBase
           slots,
           objectives: activeObjs,
         });
+        const codedSourcesCount = model.rows.filter((r) => Number(r.totalCoded || 0) > 0).length;
+        const lensKicker =
+          model.columnMode === "objectives"
+            ? "OBJECTIVES LENS"
+            : model.columnMode === "properties"
+            ? "PROPERTIES LENS"
+            : "9-SLOT CHROMATIC LENS";
 
+        // ── Recessed L3 Violet Precision-Instrument Command Bezel ──
         const header = wrap.createDiv({ cls: "tct-bases-header" });
-        const stats = header.createDiv({ cls: "tct-bases-stats" });
-        stats.createSpan({ cls: "tct-pill", text: `${model.summary.totalPapers} paper${model.summary.totalPapers === 1 ? "" : "s"}` });
-        stats.createSpan({ cls: "tct-pill", text: `${model.summary.totalCoded} coded` });
+        const brandLeft = header.createDiv({ cls: "tct-bases-brand-left" });
+        const logoCol = brandLeft.createDiv({ cls: "tct-bases-logo-col" });
+        const logoHost = logoCol.createDiv({ cls: "tct-bases-logo-svg" });
+        appendSafeTctLogoSvg(logoHost, renderConstellationLogoBentoSVG(uiTheme));
+        if (PipelineGuideUI && typeof PipelineGuideUI.appendPipelineStagePill === "function") {
+          PipelineGuideUI.appendPipelineStagePill(logoCol, this.app, "l3", {
+            micro: true,
+            microLabel: "MATRIX",
+          });
+        }
+
+        const brandStack = brandLeft.createDiv({ cls: "tct-bases-brand-stack" });
+        const titleRow = brandStack.createDiv({ cls: "tct-bases-title-row" });
+        titleRow.createSpan({ cls: "tct-bases-title", text: "SYNTHESIS MATRIX" });
+        titleRow.createSpan({ cls: "tct-bases-kicker", text: lensKicker });
+
+        const stats = brandStack.createDiv({ cls: "tct-bases-stats" });
+        const mkStat = (numText, lblText, toneCls = "") => {
+          const sp = stats.createSpan({ cls: `tct-bases-stat-pill${toneCls ? ` ${toneCls}` : ""}` });
+          sp.createSpan({ cls: "tct-bases-stat-val", text: String(numText) });
+          sp.createSpan({ cls: "tct-bases-stat-lbl", text: lblText });
+          return sp;
+        };
+        mkStat(model.summary.totalPapers, model.summary.totalPapers === 1 ? "source" : "sources");
+        mkStat(model.summary.totalCoded, "coded", "is-violet");
+        mkStat(`${codedSourcesCount}/${model.summary.totalPapers}`, "active", codedSourcesCount > 0 ? "is-cyan" : "");
+
         if (showAuditShield && model.summary.retractedCount > 0) {
-          stats.createSpan({ cls: "tct-pill tct-bases-shield-bad", text: `🚨 ${model.summary.retractedCount} retracted` });
+          const badP = stats.createSpan({ cls: "tct-bases-stat-pill tct-bases-shield-bad" });
+          appendBasesBtnIcon(badP, "shield-alert", "!");
+          badP.createSpan({ cls: "tct-bases-stat-val", text: String(model.summary.retractedCount) });
+          badP.createSpan({ cls: "tct-bases-stat-lbl", text: "retracted" });
         }
         if (showAuditShield && model.summary.warnCount > 0) {
-          stats.createSpan({ cls: "tct-pill tct-bases-shield-warn", text: `⚠️ ${model.summary.warnCount} review` });
+          const warnP = stats.createSpan({ cls: "tct-bases-stat-pill tct-bases-shield-warn" });
+          appendBasesBtnIcon(warnP, "alert-triangle", "!");
+          warnP.createSpan({ cls: "tct-bases-stat-val", text: String(model.summary.warnCount) });
+          warnP.createSpan({ cls: "tct-bases-stat-lbl", text: "review" });
         }
         if (showAuditShield && model.summary.passCount > 0) {
-          stats.createSpan({ cls: "tct-pill tct-bases-shield-ok", text: `🛡️ ${model.summary.passCount} verified` });
+          const okP = stats.createSpan({ cls: "tct-bases-stat-pill tct-bases-shield-ok" });
+          appendBasesBtnIcon(okP, "shield-check", "✓");
+          okP.createSpan({ cls: "tct-bases-stat-val", text: String(model.summary.passCount) });
+          okP.createSpan({ cls: "tct-bases-stat-lbl", text: "verified" });
         }
 
         const acts = header.createDiv({ cls: "tct-bases-actions" });
-        const openConBtn = acts.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "🌌 Constellation" });
-        openConBtn.addEventListener("click", () => this.plugin.activateView());
-        const hydBtn = acts.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "💾 Hydrate .base" });
+        const modeSeg = acts.createDiv({ cls: "tct-bases-mode-seg" });
+        [
+          ["slots", "9 Slots", "Show 9-slot chromatic coding counts & passage drill-down"],
+          ["objectives", "Objectives", "Align coded passages against active Research Objectives"],
+          ["properties", "Properties", "Inspect hydrated tct_* synthesis frontmatter columns"],
+        ].forEach(([mKey, mLbl, mTip]) => {
+          const mb = modeSeg.createEl("button", {
+            type: "button",
+            cls: `tct-bases-mode-btn${model.columnMode === mKey ? " is-active" : ""}`,
+            text: mLbl,
+          });
+          setObsTip(mb, mTip);
+          mb.addEventListener("click", () => {
+            this._columnModeOverride = mKey;
+            try {
+              if (this.config && typeof this.config.set === "function") {
+                this.config.set("columnMode", mKey);
+              }
+            } catch (_) {}
+            this._renderMatrix();
+          });
+        });
+
+        const denseBtn = acts.createEl("button", {
+          type: "button",
+          cls: `tct-bases-icon-btn${compactRows ? " is-active" : ""}`,
+        });
+        appendBasesBtnIcon(denseBtn, compactRows ? "rows-3" : "align-justify", "≡");
+        setObsTip(denseBtn, compactRows ? "Switch to comfortable row spacing" : "Switch to compact row spacing");
+        denseBtn.addEventListener("click", () => {
+          const nextCompact = !compactRows;
+          this._compactOverride = nextCompact;
+          try {
+            if (this.config && typeof this.config.set === "function") {
+              this.config.set("compactRows", nextCompact);
+            }
+          } catch (_) {}
+          this._renderMatrix();
+        });
+
+        const openConBtn = acts.createEl("button", { type: "button", cls: "tct-bases-act-btn is-violet" });
+        appendBasesBtnIcon(openConBtn, "sparkles");
+        openConBtn.createSpan({ text: "Constellation" });
+        setObsTip(openConBtn, "Open interactive Taxonomy Constellation graph workspace");
+        openConBtn.addEventListener("click", () => this.plugin.activateView(openConBtn));
+
+        const hydBtn = acts.createEl("button", { type: "button", cls: "tct-bases-act-btn" });
+        appendBasesBtnIcon(hydBtn, "database");
+        hydBtn.createSpan({ text: "Hydrate .base" });
+        setObsTip(hydBtn, "Write tct_cluster, tct_design, tct_sample_n, tct_maverick, and tct_open_gaps into source notes");
         hydBtn.addEventListener("click", () => {
           const lastView = this.app.workspace.getLeavesOfType(VIEW_TYPE_CONSTELLATION)[0]?.view;
           if (lastView && lastView.state && lastView.state.corpus) {
             this.plugin.hydrateBaseFrontmatterProperties(lastView.state);
           } else {
-            this.plugin.activateView();
+            this.plugin.activateView(hydBtn);
           }
         });
 
@@ -5072,77 +5241,134 @@ const SynthesisMatrixBasesView = BasesViewBase
         const table = tableWrap.createEl("table", { cls: "tct-bases-table" });
         const thead = table.createEl("thead");
         const htr = thead.createEl("tr");
-        htr.createEl("th", { cls: "tct-bases-col-paper", text: "Paper" });
-        htr.createEl("th", { text: "Tier" });
-        htr.createEl("th", { text: "PRISMA" });
-        htr.createEl("th", { text: "Stance" });
+        htr.createEl("th", { cls: "tct-bases-col-paper", text: "Paper / Source" });
+        htr.createEl("th", { cls: "tct-bases-col-cycle", text: "Tier" });
+        htr.createEl("th", { cls: "tct-bases-col-cycle", text: "PRISMA" });
+        htr.createEl("th", { cls: "tct-bases-col-cycle", text: "Stance" });
         for (const col of model.columns) {
           const th = htr.createEl("th", { cls: "tct-bases-col-dyn" });
-          if (col.hex) appendSwatchDot(th, col.hex);
-          th.createSpan({ text: col.label });
-          setObsTip(th, col.fullLabel);
+          const thChip = th.createSpan({ cls: `tct-bases-th-chip${col.hex ? " has-swatch" : ""}` });
+          if (col.hex) {
+            setCssVar(thChip, "--tct-col-accent", Core.validHex(col.hex, "#a78bfa"));
+            appendSwatchDot(thChip, col.hex);
+          }
+          thChip.createSpan({ cls: "tct-bases-th-lbl", text: col.label });
+          setObsTip(th, `${col.label} — ${col.fullLabel}`);
         }
 
         const tbody = table.createEl("tbody");
         for (const row of model.rows) {
           const file = fileByPath.get(row.filePath);
-          const tr = tbody.createEl("tr");
+          const isRowSelected = Boolean(this.selectedCell && this.selectedCell.filePath === row.filePath);
+          const tr = tbody.createEl("tr", { cls: isRowSelected ? "is-selected-row" : "" });
           const ptd = tr.createEl("td", { cls: "tct-bases-col-paper" });
           const pRow = ptd.createDiv({ cls: "tct-bases-paper-row" });
           const link = pRow.createEl("button", { type: "button", cls: "tct-bases-paper-link", text: row.title });
-          setObsTip(link, row.filePath);
+          setObsTip(link, `${row.title}\n${row.filePath}`);
           link.addEventListener("click", () => {
             if (file) this.app.workspace.openLinkText(file.path, "", false);
           });
           if (showAuditShield && row.auditHealth) {
-            const shieldText = row.auditHealth === "retracted" ? "🚨" : (row.auditHealth === "pass" || row.auditHealth === "healthy") ? "🛡️" : "⚠️";
-            const shieldCls = row.auditHealth === "retracted" ? "tct-bases-shield-bad" : (row.auditHealth === "pass" || row.auditHealth === "healthy") ? "tct-bases-shield-ok" : "tct-bases-shield-warn";
-            const sb = pRow.createSpan({ cls: `tct-bases-shield-dot ${shieldCls}`, text: shieldText });
-            setObsTip(sb, `Layer 4 Audit: ${row.auditHealth}`);
+            const shieldIcon =
+              row.auditHealth === "retracted"
+                ? "shield-alert"
+                : row.auditHealth === "pass" || row.auditHealth === "healthy"
+                ? "shield-check"
+                : "alert-triangle";
+            const shieldCls =
+              row.auditHealth === "retracted"
+                ? "tct-bases-shield-bad"
+                : row.auditHealth === "pass" || row.auditHealth === "healthy"
+                ? "tct-bases-shield-ok"
+                : "tct-bases-shield-warn";
+            const sb = pRow.createSpan({ cls: `tct-bases-shield-dot ${shieldCls}` });
+            appendBasesBtnIcon(sb, shieldIcon);
+            setObsTip(sb, `Layer 4 Citation Provenance: ${row.auditHealth}`);
           }
-          const subParts = [];
-          if (row.year) subParts.push(row.year);
-          if (row.citekey) subParts.push(`@${row.citekey}`);
-          if (subParts.length) ptd.createDiv({ cls: "tct-bases-paper-sub", text: subParts.join(" · ") });
+          if (file) {
+            const popBtn = pRow.createEl("button", {
+              type: "button",
+              cls: "tct-bases-popout-btn",
+              attr: { "aria-label": `Open ${row.title} in new window` },
+            });
+            appendBasesBtnIcon(popBtn, "external-link", "↗");
+            setObsTip(popBtn, "Open note in a new pop-out window (keeps Synthesis Matrix visible)");
+            popBtn.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              this._openFileInNewWindow(file);
+            });
+          }
 
-          const makeCycleTd = (fieldKey, rawVal, placeholder) => {
-            const td = tr.createEl("td");
+          const subRow = ptd.createDiv({ cls: "tct-bases-paper-sub" });
+          if (row.year) {
+            subRow.createSpan({ cls: "tct-bases-year", text: String(row.year) });
+          }
+          if (row.citekey) {
+            subRow.createSpan({ cls: "tct-bases-citekey", text: `@${String(row.citekey).replace(/^@/, "")}` });
+          }
+          if (!row.year && !row.citekey) {
+            const folderHint = row.filePath.includes("/") ? row.filePath.split("/").slice(0, -1).join("/") : "Vault root";
+            subRow.createSpan({ cls: "tct-bases-path-hint", text: folderHint });
+          }
+          if (row.totalCoded > 0) {
+            subRow.createSpan({
+              cls: "tct-bases-row-total",
+              text: `${row.totalCoded} highlight${row.totalCoded === 1 ? "" : "s"}`,
+            });
+          }
+
+          const makeCycleTd = (fieldKey, fieldTitle, rawVal) => {
+            const td = tr.createEl("td", { cls: "tct-bases-col-cycle" });
+            const meta = resolveMatrixCycleMeta(fieldKey, rawVal);
             const btn = td.createEl("button", {
               type: "button",
               cls: `tct-bases-cycle-pill${rawVal ? " is-set" : ""}`,
-              text: rawVal ? String(rawVal).replace(/^\d+_/, "").replace(/_/g, " ") : placeholder,
+              text: meta.label,
             });
-            setObsTip(btn, `Click to cycle ${fieldKey} (writes YAML frontmatter)`);
+            btn.setAttribute("data-cycle-tone", meta.tone);
+            setObsTip(btn, `${fieldTitle}: ${rawVal || "Unset"} — Click to cycle (${fieldKey} in YAML frontmatter)`);
             btn.addEventListener("click", () => {
               if (file) this._cycleFrontmatterField(file, fieldKey, rawVal);
             });
           };
-          makeCycleTd("tpt_reading_tier", row.readingTier, "—");
-          makeCycleTd("prisma_status", row.prismaStatus, "—");
-          makeCycleTd("tct_stance", row.stance, "—");
+          makeCycleTd("tpt_reading_tier", "Reading Tier", row.readingTier);
+          makeCycleTd("prisma_status", "PRISMA Status", row.prismaStatus);
+          makeCycleTd("tct_stance", "Epistemic Stance", row.stance);
 
           for (const col of model.columns) {
             const td = tr.createEl("td", { cls: "tct-bases-col-dyn" });
             const cell = row.cells[col.key] || {};
             if (col.kind === "prop") {
-              td.createSpan({ cls: "tct-bases-prop-val", text: cell.value || "—" });
+              td.createSpan({
+                cls: `tct-bases-prop-val${cell.value ? " is-populated" : ""}`,
+                text: cell.value || "—",
+              });
             } else if (cell.count > 0) {
-              const btn = td.createEl("button", { type: "button", cls: "tct-bases-dot-btn" });
-              if (this.selectedCell && this.selectedCell.filePath === row.filePath && this.selectedCell.colKey === col.key) {
-                btn.addClass("is-active");
-              }
-              appendSwatchDot(btn, col.hex || "#38bdf8");
-              btn.createSpan({ text: String(cell.count) });
-              setObsTip(btn, `${col.fullLabel}: ${cell.count} passage(s) — click to preview`);
+              const isSelectedCell = Boolean(
+                this.selectedCell && this.selectedCell.filePath === row.filePath && this.selectedCell.colKey === col.key
+              );
+              const btn = td.createEl("button", {
+                type: "button",
+                cls: `tct-bases-dot-btn${isSelectedCell ? " is-active" : ""}`,
+              });
+              const accentHex = Core.validHex(col.hex || "#a78bfa", "#a78bfa");
+              setCssVar(btn, "--tct-cell-accent", accentHex);
+              appendSwatchDot(btn, accentHex);
+              btn.createSpan({ cls: "tct-bases-dot-cnt", text: String(cell.count) });
+              setObsTip(btn, `${col.fullLabel}: ${cell.count} passage${cell.count === 1 ? "" : "s"} — Click to inspect`);
               btn.addEventListener("click", () => {
-                this.selectedCell = {
-                  filePath: row.filePath,
-                  title: row.title,
-                  colKey: col.key,
-                  colLabel: col.fullLabel,
-                  hex: col.hex || "#38bdf8",
-                  quotes: cell.quotes || [],
-                };
+                if (isSelectedCell) {
+                  this.selectedCell = null;
+                } else {
+                  this.selectedCell = {
+                    filePath: row.filePath,
+                    title: row.title,
+                    colKey: col.key,
+                    colLabel: col.fullLabel,
+                    hex: accentHex,
+                    quotes: cell.quotes || [],
+                  };
+                }
                 this._renderMatrix();
               });
             } else {
@@ -5152,26 +5378,44 @@ const SynthesisMatrixBasesView = BasesViewBase
         }
 
         if (this.selectedCell) {
+          const selFile = fileByPath.get(this.selectedCell.filePath);
           const drw = wrap.createDiv({ cls: "tct-bases-quote-drawer" });
+          setCssVar(drw, "--tct-drawer-accent", Core.validHex(this.selectedCell.hex || "#a78bfa", "#a78bfa"));
           const dh = drw.createDiv({ cls: "tct-bases-drawer-head" });
-          const dTitle = dh.createDiv({ cls: "tct-bases-paper-row" });
+          const dTitle = dh.createDiv({ cls: "tct-bases-drawer-title" });
           appendSwatchDot(dTitle, this.selectedCell.hex);
-          dTitle.createEl("strong", { text: `${this.selectedCell.title} — ${this.selectedCell.colLabel}` });
+          dTitle.createEl("strong", { text: this.selectedCell.title });
+          dTitle.createSpan({ cls: "tct-bases-kicker", text: this.selectedCell.colLabel });
+          dTitle.createSpan({
+            cls: "tct-bases-stat-pill is-violet",
+            text: `${this.selectedCell.quotes.length} passage${this.selectedCell.quotes.length === 1 ? "" : "s"}`,
+          });
           const dActs = dh.createDiv({ cls: "tct-bases-actions" });
-          const openBtn = dActs.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "Open Note" });
+          const openBtn = dActs.createEl("button", { type: "button", cls: "tct-bases-act-btn" });
+          appendBasesBtnIcon(openBtn, "file-text");
+          openBtn.createSpan({ text: "Open Note" });
           openBtn.addEventListener("click", () => this.app.workspace.openLinkText(this.selectedCell.filePath, "", false));
-          const xBtn = dActs.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "×" });
+          if (selFile) {
+            const popNoteBtn = dActs.createEl("button", { type: "button", cls: "tct-bases-icon-btn" });
+            appendBasesBtnIcon(popNoteBtn, "external-link", "↗");
+            setObsTip(popNoteBtn, "Open source note in a new pop-out window");
+            popNoteBtn.addEventListener("click", () => this._openFileInNewWindow(selFile));
+          }
+          const xBtn = dActs.createEl("button", { type: "button", cls: "tct-bases-icon-btn" });
+          appendBasesBtnIcon(xBtn, "x", "×");
+          setObsTip(xBtn, "Close passage preview drawer");
           xBtn.addEventListener("click", () => {
             this.selectedCell = null;
             this._renderMatrix();
           });
           if (!this.selectedCell.quotes.length) {
-            drw.createDiv({ cls: "tct-bases-empty", text: "Matched via note metadata/keywords." });
+            drw.createDiv({ cls: "tct-bases-empty", text: "Matched via note metadata or objective keywords." });
           } else {
-            for (const q of this.selectedCell.quotes.slice(0, 6)) {
-              const qc = drw.createDiv({ cls: "tct-bases-quote-card" });
-              qc.createSpan({ text: `“${q.text}”` });
-              if (q.pageLabel) qc.createSpan({ cls: "tct-bases-quote-pg", text: ` (p. ${q.pageLabel})` });
+            const qGrid = drw.createDiv({ cls: "tct-bases-quote-list" });
+            for (const q of this.selectedCell.quotes.slice(0, 8)) {
+              const qc = qGrid.createDiv({ cls: "tct-bases-quote-card" });
+              qc.createSpan({ cls: "tct-bases-quote-txt", text: `“${q.text}”` });
+              if (q.pageLabel) qc.createSpan({ cls: "tct-bases-quote-pg", text: `p. ${q.pageLabel}` });
             }
           }
         }

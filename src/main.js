@@ -2616,9 +2616,12 @@ class ConstellationView extends ItemView {
     setObsTip(this.btnObj, "Track A: Align corpus against active Research Objectives & Analytical Lenses");
     this.btnEpo = seg.createEl("button", { cls: "tct-seg-btn", text: "🔭 Epoché" });
     setObsTip(this.btnEpo, "Track B: Bracket all objectives to surface blind spots, uncited contradictions, and Swanson A-B-C bridges");
+    this.btnUni = seg.createEl("button", { cls: "tct-seg-btn", text: "🌌 Unified" });
+    setObsTip(this.btnUni, "Unified view showing both Track A objectives and Track B blind spots simultaneously");
 
     this.btnObj.addEventListener("click", () => this.setMode("objective"));
     this.btnEpo.addEventListener("click", () => this.setMode("epoche"));
+    this.btnUni.addEventListener("click", () => this.setMode("unified"));
 
     this.uvBtn = actionBar.createEl("button", { cls: "tct-btn", text: "🌌 UV" });
     setObsTip(this.uvBtn, "UV Blacklight (Hold Shift or toggle to fade routine citations and illuminate uncited invisible lines)");
@@ -2633,6 +2636,25 @@ class ConstellationView extends ItemView {
     const diceBtn = actionBar.createEl("button", { cls: "tct-btn", text: "🎲 Dice" });
     setObsTip(diceBtn, "Serendipity Dice: pick 2 unlinked papers from opposite clusters for a Forced Collision research prompt");
     diceBtn.addEventListener("click", () => this.triggerSerendipityDice());
+
+    const pairBtn = actionBar.createEl("button", { cls: "tct-btn", text: "⚖️ Dialectical Pair" });
+    setObsTip(pairBtn, "Insert or copy a Dialectical Pair Callout from the selected (or highest-friction) discovery arc");
+    pairBtn.addEventListener("click", () => {
+      const edges = this.getVisibleEdges();
+      const targetEdge =
+        (this.state.selectedEdgeId && edges.find((e) => e.edgeId === this.state.selectedEdgeId)) ||
+        edges.find((e) => e.kind === "contradicts" || e.kind === "friction") ||
+        edges[0] ||
+        null;
+      if (!targetEdge) {
+        new Notice("No discovery arcs in the current scope yet — load a corpus or click 🎲 Dice first.");
+        return;
+      }
+      this.state.selectedEdgeId = targetEdge.edgeId;
+      this.drawCanvas();
+      this.renderDrawer();
+      this.plugin.insertDialecticalPairInActiveNote(targetEdge, this.state.corpus, pairBtn);
+    });
 
     const rev2Btn = actionBar.createEl("button", { cls: "tct-btn", text: "🦉 Reviewer #2" });
     setObsTip(rev2Btn, "Devil's Advocate (Reviewer #2) — Deterministic 6-metric methodological stress test (+ optional hostile referee AI)");
@@ -2899,13 +2921,14 @@ class ConstellationView extends ItemView {
   }
 
   setMode(mode) {
-    const nextMode = mode === "epoche" ? "epoche" : "objective";
+    const nextMode = mode === "epoche" ? "epoche" : mode === "unified" ? "unified" : "objective";
     this.state.mode = nextMode;
     if (PipelineGuideUI && typeof PipelineGuideUI.recordWorkspaceNavState === "function") {
       PipelineGuideUI.recordWorkspaceNavState(this, nextMode, (m) => this.setMode(m));
     }
     this.btnObj?.classList?.toggle("is-active", this.state.mode === "objective");
     this.btnEpo?.classList?.toggle("is-active", this.state.mode === "epoche");
+    this.btnUni?.classList?.toggle("is-active", this.state.mode === "unified");
     this.updateBrandPill();
     this.drawCanvas();
     this.renderDrawer();
@@ -2916,7 +2939,7 @@ class ConstellationView extends ItemView {
     const g = this.state.offlineGraph;
     if (!this.brandPill || !c || !g) return;
     const clusters = Array.isArray(g.communities) ? g.communities.length : 0;
-    const modeTag = this.state.mode === "epoche" ? "Track B: Epoché" : "Track A";
+    const modeTag = this.state.mode === "epoche" ? "Track B: Epoché" : this.state.mode === "unified" ? "Unified" : "Track A";
     const demoTag = c.isDemo ? " · Starter Demo" : "";
     this.brandPill.textContent = `${c.sources.length} source${c.sources.length === 1 ? "" : "s"} · ${c.atoms.length} atom${c.atoms.length === 1 ? "" : "s"} · ${clusters} cluster${clusters === 1 ? "" : "s"} · ${modeTag}${demoTag}`;
   }
@@ -3282,7 +3305,7 @@ class ConstellationView extends ItemView {
     const mode = this.state.mode;
     const sf = this.state.stanceFilter || "all";
     return (g.discoveryEdges || []).filter((e) => {
-      if (Array.isArray(e.tracks) && !e.tracks.includes(mode)) return false;
+      if (mode !== "unified" && Array.isArray(e.tracks) && !e.tracks.includes(mode)) return false;
       if (sf !== "all" && Core.classifyEdgeStance(e).stance !== sf) return false;
       return true;
     });
@@ -3428,7 +3451,7 @@ class ConstellationView extends ItemView {
     };
 
     const objHitSet = new Set();
-    if (this.state.mode === "objective") {
+    if (this.state.mode !== "epoche") {
       for (const a of corpus.atoms) {
         if (a.objectiveLinks && a.objectiveLinks.length) objHitSet.add(a.sourceId);
       }

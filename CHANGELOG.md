@@ -1,6 +1,56 @@
 # Changelog
 
-All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidian-taxonomy-constellation`) are documented here.
+All notable changes to **Taxonomy Constellation for Obsidian** (`obsidian-taxonomy-constellation`) are documented here.
+
+
+## [1.12.0] - 2026-12-25
+
+- **Precision-Instrument UIX, Unified `--aa-uh-*` Headers, `Apps ▾` Floating Docks, Multi-Window Menu Guard & Capture Cart v2 (`2026-12-25` Public Beta):** Shipped shared `8`-way `irb-shield-core.js` fail-closed scrubbing across SVG/PDF/MD/CSV/HTML exports, `esbuild` minified bundle, and popout-safe modal launches; standardized single-source `--aa-uh-*` headers (`76×46` workspace/modal & `56×34` sidebar Bento graphics, micro `L0–L5` stage pills, `[BETA]` badge, `2px` `:focus-visible` rings, `@media (prefers-reduced-motion: reduce)`, and WCAG AA Light-Mode tokens), `0.00px` right-sidebar tab-switch geometry with accessible `<button>` `Apps ▾` / `Apps ▴` sticky ON/OFF floating companion toggles (`aria-pressed`, off-screen tab auto-hide, `z-index: 45`), proper Obsidian `--layer-modal`/`--layer-notice` overlay stacking (`54` Cart Drawer / `56` `👁️ 1:1` Lightbox), ref-counted multi-window Wayland/Electron right-click menu focus & tab-close dismissal guard, and Capture Cart v2 (`170+`-selector multi-window `body.ao-privacy-veil-active` zero-leak Privacy Veil, reactive ES6 `Proxy` cross-window `[🛒 N]` sync, `⚠️ Unredacted` guard + batch `✨ Smart Black-out (N)`, `⊞ 2-Col` Grid, `▲/▼` step reorder, breakout-neutralized reports, and fail-closed `8`-way `irb-shield-core.js` egress with pre-fold `__proto__`/`constructor`/`prototype` key guards).
+- **Wave 2 & Step 10 Popout, Mobile Touch, Graph Scale & Capture Cart 2.0 Hardening (`Battery 02`):** Fixed `HowToReadConstellationModal` & `SnowballModal` popout `hostDoc` routing, guarded mobile `[⧉]` `openVaultPath` with clean tab fallback + Notice, migrated `ConstellationView` canvas to unified `PointerEvent` touch controls, switched `NestedTagTreeModal` split widths to responsive CSS variables (`--tct-tt-left-fr`/`--tct-tt-right-fr`) + `min(440px, 92vw)`, routed Outline copy through `copyTextInHostWindow`, stamped Obsidian `1.15.1+` `dataset.settingId` across all 11 settings, accelerated `computeBrandesBetweenness` with typed arrays & deterministic pivot sampling (plus self-loop guard), hardened `tag-tree-core.js` case-collision & `#` preservation, validated `oaPdfUrl` external links, wrapped `.aa-cart-redactor-acts` Capture Cart toolbar cleanly, and synced shared Capture Cart 2.0 & Visual Studio Guide cores (`Public Beta`).
+- **Pre-Launch Synthesis Hardening, `169×` Bridge Speedup, Enriched Tag Tree & Visual Studio Guides (`Battery 01`):** Accelerated `detectSwansonBridges` `169×` (`5,945ms → 35ms`), XSS-hardened pinned diagrams & node labels, upgraded `Nested Tag Tree Explorer` (`HIERARCHY & MATCH` + `ITEM TYPES` tracks, `📋 Copy Outline`, draggable split resizer, `⧉` pop-out), wired 1-click `L3` `🎁 + Share Kit` Cart staging, added Light-Mode Multi-Ring SVG parity, and shipped 6-tab `Taxonomy Constellation` + 4-tab `Nested Tag Tree` Dark/Light SVG Visual Studio Guides & Privacy Capture Cart 2.0 (`Public Beta`).
+- **Study Chronicle (`L0 → L5`) & Unified Sidebar UX**: Added end-to-end `Study Chronicle` running reporting, pinnable run memory, surgical sync-zone Overall & Single-Level (`Study L0.md`..`L5.md`) Markdown saves, read-only `Inspect` vs. `Make Active` rollback safety, `🟢/🟠/⚫` project status lights with Library Sentinel `auto/on/off` staleness watch, toggleable Cross-App Zotero ↔ Obsidian sync, default-ON per-vault Study Chronicle isolation in Vault Fleet Sync, bold Orb-violet `?` help icons, Stethoscope Suite Doctor icons, and narrow-sidebar wrapping headers.
+
+- **Clickable Top-Right Aporia Atelier Orb:** Added the clickable `28×28` (`24px` vector emblem) top-right corner Orb across Constellation workspace, modals, and Settings.
+- **Compact Single-Row Workspace & Color-Matched Right-Aligned Filter Labels:** Consolidated the top brand bar, flowing single-row action toolbar, collapsed-by-default Atlas overview banner (`ℹ` toggle), and single-row filter rail with right-aligned `CLUSTERS` (emerald) and `SLOTS` (sky) labels on the same row as their pills.
+- **Zero-Config Native *Zotero Desk* (`tzs-dot`) Harvesting (`constellation-core.js`):** Harvests `<span class="tzs-dot">` literature-note bullets directly into epistemic atoms (`originsMerged: ["obsidian-zotero-desk"]`) alongside `zotero-group-id` metadata and `[Gloss]` preservation.
+- **Gold Manual Annotation-to-Annotation Edges (`src/core/constellation-core.js`, `src/main.js`):** Harvests structured cross-PDF `[Link: Relation → Label](zotero://open-pdf/...)` markers from annotation comments/text into deduplicated high-confidence gold `"manual-link"` edges (`score: 0.99`, mapped into Supporting / Contrasting / Methodological Reuse stances).
+- **Canvas Performance, Snowball Stability & Compact Single-Row Header:** Eliminated GPU canvas reallocation per draw in `drawCanvas()`, rAF-throttled drag/pan/hover, fixed Snowball Ghost Node hover crash (`hit.kind === "ghost"`), reduced `detectSwansonBridges` from `O(N³×P)` to `O(N²×P)`, tightened Row 0 (`[ℹ] [?] [Orb] [⋮]` with responsive `@container` pill guard), made `L3 · SYNTHESIS` stage pills Light Mode reactive, and added GitHub Actions CI.
+- **Author-Disjoint Lineage Guard, Hoisted ZotFlow Scanner & 4-Way Visual Book Parity (`constellation-core.js`, `visual-book-core.js`):** Added author-overlap verification to `collapseWorkLineages` so distinct author teams never collapse on shared benchmark quotes, hoisted inner-loop ZotFlow regex compilation, and synced `visual-book-core.js`.
+
+
+## 1.11.2 · 2026-12-21
+
+- **Configurable Concept Cap (`src/core/constellation-core.js`):** Added `opts.maxConcepts` (default `250`, clamped `50..600`) in `buildCorpusGraphs()` so larger corpora can retain up to 600 concept nodes.
+
+## 1.11.1 · 2026-12-21
+
+- **Clickable Aporia Atelier Emblem:** Wired `appendTctAporiaAtelierMark()` to launch Command Center when Taxonomy Triage is installed.
+
+## 1.10.0 · 2026-12-20
+
+### Added
+- **Open Citation Snowballing, Missing Pillars & PRISMA 2020 TARCiS Log (`src/core/constellation-core.js`, `src/main.js`, `styles.css`):** Added `normalizeDoi()`, `extractSeedWorksForSnowball()`, `buildOpenAlexSnowballUrls()`, `computeMissingPillarCandidates()`, `buildDemoSnowballResult()`, `formatPrismaTarcisLogMD()`, pop-out-safe **`❄️ Snowball`** modal (opt-in bare-DOI OpenAlex forward/backward lookup via `requestUrl` + 100% offline Demo Preview), dashed cyan **Ghost Nodes** on canvas (clickable to inspect in the drawer), and 1-click PRISMA 2020 + TARCiS `.md` audit log export.
+- **Playable Paradigm-Shift Timeline & SVG Exporter (`src/core/constellation-core.js`, `src/main.js`):** Added **`▶`/`⏸`** animated year playback control beside the timeline scrubber plus pure-vector **`📅 Paradigm Timeline (.svg)`** export (`renderParadigmTimelineSVG()`).
+- **Stance Classification & Toulmin Argument Map (`src/core/constellation-core.js`, `src/main.js`):** Added `methodological-reuse` edge visual grammar, `classifyEdgeStance()`, `buildToulminArgumentMap()`, collapsible **`⚖️ Toulmin & Stance Map`** overview card with interactive stance edge-filter pills, and per-edge stance badges in the drawer.
+
+## 1.9.0 · 2026-12-20
+
+### Added
+- **Native Obsidian `Bases` Synthesis Matrix View (`src/core/constellation-core.js`, `src/main.js`, `styles.css`):** Registered custom view `taxonomy-synthesis-matrix` (**Synthesis Matrix**) via `plugin.registerBasesView()` with `columnMode` (`slots` | `objectives` | `properties`), `showAuditShield`, and `compactRows` options, inline bidirectional YAML cycling (`tpt_reading_tier`, `prisma_status`, `tct_stance`), true-color slot dots with click-to-preview passage drawer, live Layer 4 audit shield badges, and command **Open / Create Synthesis Matrix (.base)**. Updated `exportObsidianBaseYAML()` to include `taxonomy-synthesis-matrix` as the default interactive view.
+
+### Fixed
+- **Canvas Label De-Collision & Saturation Pill Wrapping (`src/main.js`, `styles.css`):** Added screen-space bounding-box de-collision prioritizing selected/hovered/maverick/broker/largest nodes, and locked `.tct-card .tct-quote-meta` to single-row flex layout so `thin` pills never orphan-wrap.
+- **Unified Small Suite Companion Icon Dock (`src/main.js`, `styles.css`):** Added the calm `25×23px` Lucide icon dock beside the title/logo (replacing the larger `🎛️ Command Center` text button) with matching per-plugin dark/light tints and tooltips.
+
+## 1.8.0 · 2026-12-20
+
+### Added
+- **Zotero Desk Layer 0 Integration (`src/main.js`, local iteration):**
+  - Added `useZoteroDesk: true` setting (plus `Display` and `getSettingDefinitions()` toggle) and `getZoteroDeskApi()` reading `window.__researcherSuiteRegistry.getPlugin("taxonomy-zotero-sync")` with fallback to `app.plugins.plugins["taxonomy-zotero-sync"].api` (`apiVersion >= 1`).
+  - Added `listZoteroDeskCollections()` and `buildZoteroApiItemsFromDesk()` so the `Zotero Collection` scope picker harvests Personal & Group Library collections instantaneously offline before falling back to `localhost:23119`.
+  - Upgraded `harvestFilesIntoView()` to recognize Zotero Desk literature notes (`tzs_synced_at:` / `TNT_META_START`) and pull annotations/notes via Zotero Desk Priority 1 ahead of ZotFlow IndexedDB.
+  - Upgraded `resolveBestPdfUri()` and `openExternalUri()` to prefer `zotero://open-pdf/...` and launch PDFs directly inside Zotero Desk's in-tab PDF Reader (`split-right`) with external `window.open` fallback.
+  - Updated `getSuiteHealthStatus()` Layer 0 companion pill to report `Zotero Desk` when installed (preserving `id: "bridge"`).
 
 ## 1.7.0 · 2026-12-20
 
@@ -15,7 +65,7 @@ All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidi
 - **`[!tnt-1..9]` `lineStart` Accuracy (`src/core/constellation-core.js`):** Captures quote start line before advancing over `*[AI]*` / `*Note:*` sub-bullets.
 - **`[!zotflow-` Prefilter Drop (`src/main.js`):** Includes `[!zotflow-` callout-only notes during vault corpus harvesting.
 - **Cross-Library `dc:relation` Write-Back (`src/main.js`):** Computes `baseA` and `baseB` independently for personal ↔ group or cross-group links.
-- **Naming & Core Parity:** Restored 3-way `cmp -s` parity on `visual-book-core.js` with Triage and replaced remaining user-facing `"Taxonomy PDF Triage"` labels with **`Taxonomy Triage`** (preserving `taxonomy-pdf-triage` IDs and `tpt-*` keys).
+- **Naming & Core Parity:** Restored 3-way `cmp -s` parity on `visual-book-core.js` with Triage and standardized remaining user-facing Layer 2 companion labels to canonical **`Taxonomy Triage`** (preserving `taxonomy-pdf-triage` IDs and `tpt-*` keys).
 
 ## 1.6.1 · 2026-12-19
 - Unified 76×46 Bento SVG branding logo across headers and README assets.
@@ -70,14 +120,14 @@ All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidi
 ## 1.3.0 · 2026-12-17
 
 ### Live Research Radar Registry Bridge (`window.__researcherSuiteRegistry`)
-- **Read-Only `getEgoNeighbors(keyOrPath)` API:** Exposes top cached cross-corpus discovery edges (`Dialectical Clash`, `Swanson Bridge`, `Gap → Finding`, `Method Twin`, `Citation Link`) with paired verbatim Dual-Quotes and page labels on `window.__researcherSuiteRegistry`, hydrating `Taxonomy PDF Triage 1.18.0`'s right-sidebar **`📡 Research Radar`** Mini Ego-Constellation SVG live.
+- **Read-Only `getEgoNeighbors(keyOrPath)` API:** Exposes top cached cross-corpus discovery edges (`Dialectical Clash`, `Swanson Bridge`, `Gap → Finding`, `Method Twin`, `Citation Link`) with paired verbatim Dual-Quotes and page labels on `window.__researcherSuiteRegistry`, hydrating `Taxonomy Triage 1.18.0`'s right-sidebar **`📡 Research Radar`** Mini Ego-Constellation SVG live.
 - **`focusPaper(keyOrPath)` Launcher & `ConstellationView.focusSource(sourceId)`:** Clicking **`🌌 Expand`** in Research Radar opens or activates Taxonomy Constellation, harvests the paper's folder if not yet loaded, centers the canvas pan/zoom on that exact paper node, and opens its Node Provenance Drawer.
 - **Persistent Session Graph Cache:** Caches the most recent real (non-demo) Constellation graph in memory on the plugin instance and notifies Triage's Command Center / Radar listeners upon completion so neighbor links remain available even after closing the Constellation tab.
 
 ## 1.2.0 · 2026-12-17
 
-### Researcher Suite Command Center Integration & Suite Registry
-- **Track A Arming (`enabledInConstellation`):** `resolveActiveProfiles()` now honors per-objective `enabledInConstellation !== false` flags managed inside the **Researcher Suite Command Center** (`Taxonomy PDF Triage 1.13.0+`), allowing individual Research Objectives to be armed for Track A or bracketed for Epoché without archiving or disabling them in Batch Triage.
+### Aporia Atelier Command Center Integration & Suite Registry
+- **Track A Arming (`enabledInConstellation`):** `resolveActiveProfiles()` now honors per-objective `enabledInConstellation !== false` flags managed inside the **Aporia Atelier Command Center** (`Taxonomy Triage 1.13.0+`), allowing individual Research Objectives to be armed for Track A or bracketed for Epoché without archiving or disabling them in Batch Triage.
 - **Live Command Center Sync & 1-Click Toolbar Launcher:** Added a **`🎛️ Command Center`** button in `ConstellationView`'s top toolbar (and Command Palette shortcut `constellation-open-command-center`) to open the Command Center tab directly, plus a passive live listener so objective/palette updates refresh open Constellation views immediately.
 - **Extensible Suite Registry (`window.__researcherSuiteRegistry`):** Registers `taxonomy-constellation` (Layer 3) on load (and unregisters cleanly on `onunload()`) with `getHealth`, `getPalette`, `applyPalette`, and `getActions`, enabling atomic cross-suite palette broadcasts and drift monitoring from the Command Center.
 
@@ -86,9 +136,9 @@ All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidi
 ### Creative Craft, Atelier Panoramic Murals, Discipline Presets & Onboarding Pass
 - **4 Unlockable "Atelier" Collector Panoramic Mural Themes (`constellation-core.js` + `visual-book-core.js` `cmp -s` Parity):**
   - Added 4 WCAG contrast-verified archival collector themes to the 5-Zone Panoramic Corpus Synthesis Mural layout and renderers (`.excalidraw.md`, `.svg`, and pure-JS PDF 1.4 `.pdf`), verified at `0` overlaps across `3..60` paper corpora: **📐 1890s Blueprint Cyanotype**, **📜 Illuminated Manuscript Parchment**, **🟥 Swiss Bauhaus Grid**, and **🌃 Obsidian Synthwave**.
-  - **Scholar Unlock Easter Egg (*Epoché!*):** Rapid 5× click on any **`✨`** sparkle button or pressing **`Alt+Shift+E`** triggers a 1.5s prismatic shimmer and permanently unlocks all 4 Atelier themes across the Researcher Suite (with a Settings show/hide toggle).
+  - **Scholar Unlock Easter Egg (*Epoché!*):** Rapid 5× click on any **`✨`** sparkle button or pressing **`Alt+Shift+E`** triggers a 1.5s prismatic shimmer and permanently unlocks all 4 Atelier themes across the Aporia Atelier (with a Settings show/hide toggle).
 - **5 Built-In Curated Discipline Methodology Presets (`📚 Presets`):**
-  - Added `ConstellationDisciplinePresetModal` accessible from the `ConstellationView` toolbar, Scope Picker, `? How to Read` guide, Settings Suite Strip, and Command Palette, shipping 5 zero-PII starter packs (*Experimental & Cognitive Psychology*, *Qualitative Phenomenology & Reflexive Thematic Analysis*, *Legal, Governance & Policy Analysis*, *Computer Science, AI & HCI*, and *Biomedical & Clinical Evidence Synthesis*) with selective **Full Pack**, **Objectives Only**, or **Taxonomy Only** import and automatic companion sync to `Taxonomy Note-Taker` and `Taxonomy PDF Triage`.
+  - Added `ConstellationDisciplinePresetModal` accessible from the `ConstellationView` toolbar, Scope Picker, `? How to Read` guide, Settings Suite Strip, and Command Palette, shipping 5 zero-PII starter packs (*Experimental & Cognitive Psychology*, *Qualitative Phenomenology & Reflexive Thematic Analysis*, *Legal, Governance & Policy Analysis*, *Computer Science, AI & HCI*, and *Biomedical & Clinical Evidence Synthesis*) with selective **Full Pack**, **Objectives Only**, or **Taxonomy Only** import and automatic companion sync to `Taxonomy Note-Taker` and `Taxonomy Triage`.
 - **First Swanson Bridge Milestone Shimmer & Pure-WebAudio Rhodes Focus Chime:**
   - Discovering your first real-corpus Swanson A-B-C structural-hole bridge illuminates a 2-second golden constellation shimmer across `.tct-milestone-banner` with a quiet Don Swanson (1986) scholarly aphorism (dismissible & toggleable).
   - Added an optional zero-file **Pure-WebAudio Studio Focus Chime** synthesizing a warm 2-note Rhodes pentatonic chord (`C5+G5 -> E5+A5`, muted by default, with `▶ Preview Chime` in Settings) when optional AI synthesis completes.
@@ -108,7 +158,7 @@ All notable changes to **Taxonomy Constellation for Obsidian** (`Asstrole/obsidi
 
 ## 1.0.0 — 2026-12-16
 
-### Initial Release (Layer 3 of the Asstrole Researcher Suite)
+### Initial Release (Layer 3 of the Aporia Atelier Scholarly Research Suite)
 - **Pure-JS Zero-Dependency Core (`src/core/constellation-core.js`):** Byte-portable UMD/IIFE engine ready for both Obsidian (`isDesktopOnly: false`) and Zotero 7+.
 - **Universal Epistemic Atom Harvester (`tct-atom-v1`):** Harvests & deduplicates `[!tnt-1..9]` & `[!tnt-objective]` callouts, inline Zing/manual spans (with dark-mode paste immunity & cross-code underline fusion), `_Triage_Reports/`, `.excalidraw.md` Visual Books, ZotFlow `zotflow-dev` IndexedDB via streaming `openCursor()`, and Zotero 7 Local API (`http://localhost:23119`). Enforces Human-over-AI precedence and unbroken dual back-links (`zotero://open-pdf/...&annotation=` + `[[Note#^block]]`).
 - **100% Offline Local Graph Discovery Engine (Zero API Cost):** Epistemic Okapi BM25 with Church–Hanks PMI hapax guard, deterministic degree-ordered Louvain clustering + Traag BFS connectedness split, exact Brandes betweenness centrality, Swanson A–B–C structural hole & latent bridge detector, Gap-to-Finding Matchmaker (`Slot 7 → Slot 4`), Chronological Paradigm Drift, and Maverick Outlier scoring.

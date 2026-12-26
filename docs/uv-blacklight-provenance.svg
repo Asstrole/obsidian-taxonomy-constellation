@@ -131,7 +131,7 @@
 
     <!-- Deterministic Reviewer #2 Mini Bar -->
     <rect x="14" y="302" width="502" height="52" rx="7" fill="#161F30" stroke="#F59E0B" stroke-width="1"/>
-    <text x="28" y="321" fill="#FDE68A" font-size="10.8" font-weight="700">Reviewer #2 Deterministic 6-Metric Stress Test (0 API Tokens)</text>
+    <text x="28" y="321" fill="#FDE68A" font-size="10.8" font-weight="700">Reviewer #2 Deterministic 7-Metric Stress Test (0 API Tokens)</text>
     <text x="28" y="340" fill="#94A3B8" font-size="10.1">Checks: Methodological Monoculture (HHI) · Critique Starvation · Temporal Myopia · Open Slot 7</text>
   </g>
 </svg>

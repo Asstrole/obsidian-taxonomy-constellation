@@ -1,13 +1,14 @@
 /* Taxonomy Constellation for Obsidian (MIT)
- * Layer 3 of the Researcher Suite — Cross-Corpus Epistemic Synthesis & Discovery.
+ * Layer 3 of Aporia Atelier — Cross-Corpus Epistemic Synthesis & Discovery.
  * Desktop & Mobile compatible (isDesktopOnly: false): pure Web & Obsidian APIs only.
  */
-/* global ConstellationCore, activeDocument */
+/* global ConstellationCore, TagTreeCore, activeDocument */
 "use strict";
 
 const {
   Plugin,
   ItemView,
+  Menu,
   Modal,
   Notice,
   PluginSettingTab,
@@ -16,19 +17,131 @@ const {
   TFile,
   TFolder,
   MarkdownView,
+  BasesView,
+  setIcon,
   requestUrl,
   normalizePath,
+  Platform,
 } = require("obsidian");
 
+const BasesViewBase = typeof BasesView === "function" ? BasesView : null;
+
 const Core = typeof ConstellationCore !== "undefined" ? ConstellationCore : require("./core/constellation-core.js");
+const TagTree = typeof TagTreeCore !== "undefined" ? TagTreeCore : require("./core/tag-tree-core.js");
+const IrbShieldCore = typeof AporiaIrbShieldCore !== "undefined" ? AporiaIrbShieldCore : require("./core/irb-shield-core.js");
+const PipelineGuideUI = typeof AporiaPipelineGuideUI !== "undefined" ? AporiaPipelineGuideUI : require("./ui/pipeline-guide-ui.js");
 
 const VIEW_TYPE_CONSTELLATION = "taxonomy-constellation-view";
 const ZOTERO_LOCAL_API = Core.ZOTERO_LOCAL_API_BASE || "http://localhost:23119";
+const TCT_IRB_KEY_PATH = (IrbShieldCore && IrbShieldCore.IRB_KEY_PATH) || "_IRB_Key_Local_Only/pseudonyms.json";
 
-function getTctUiTheme() {
-  return typeof document !== "undefined" && document.body && document.body.classList.contains("theme-light")
+function tctNormalizeIrbStore(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Invalid IRB pseudonym store format (expected JSON object).");
+  }
+  if (
+    (raw.entries !== undefined && !Array.isArray(raw.entries)) ||
+    (raw.participants !== undefined && !Array.isArray(raw.participants)) ||
+    (raw.pseudonyms !== undefined && !Array.isArray(raw.pseudonyms))
+  ) {
+    throw new Error("Invalid IRB pseudonym store format (expected entries array).");
+  }
+  return IrbShieldCore.normalizePseudonymStore(raw);
+}
+
+function tctScrubTextWithStore(text, store) {
+  return IrbShieldCore.scrubTextWithShield(text, store);
+}
+
+function getTctUiTheme(docOverride = null) {
+  const d = docOverride || (typeof activeDocument !== "undefined" && activeDocument) || (typeof document !== "undefined" ? document : null);
+  return d && d.body && d.body.classList && typeof d.body.classList.contains === "function" && d.body.classList.contains("theme-light")
     ? "light"
     : "dark";
+}
+
+function openTctModal(modal, sourceEl = null) {
+  if (!modal) return null;
+  if (PipelineGuideUI && typeof PipelineGuideUI.openModalInHostDoc === "function") {
+    return PipelineGuideUI.openModalInHostDoc(modal, sourceEl);
+  }
+  if (typeof modal.open === "function") modal.open();
+  return modal;
+}
+
+function focusRevealedTctLeaf(leaf, sourceDoc, viewLabel) {
+  const leafDoc = leaf && leaf.view && leaf.view.containerEl && leaf.view.containerEl.ownerDocument;
+  try {
+    if (leafDoc && leafDoc.defaultView && typeof leafDoc.defaultView.focus === "function") {
+      leafDoc.defaultView.focus();
+    }
+  } catch (_) {}
+  if (sourceDoc && leafDoc && leafDoc !== sourceDoc && PipelineGuideUI && typeof PipelineGuideUI.showWindowAwareNotice === "function") {
+    PipelineGuideUI.showWindowAwareNotice(sourceDoc, `Focused existing ${viewLabel} in its open window.`);
+  }
+}
+
+function isNearWhiteSlotHex(hex) {
+  const clean = String(hex || "").trim().replace(/^#/, "");
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) >= 218;
+}
+
+function renderTctSuiteIconDock(host, app, selfTarget) {
+  const plugins = (app && app.plugins && app.plugins.plugins) || {};
+  const cmds = (app && app.commands && app.commands.commands) || {};
+  const execCmd = (id) => {
+    if (cmds[id] && app && app.commands && typeof app.commands.executeCommandById === "function") {
+      app.commands.executeCommandById(id);
+      return true;
+    }
+    return false;
+  };
+  const focusIfCrossWindow = (viewTypes, sourceBtn, label) => {
+    try {
+      const ws = app && app.workspace;
+      if (!ws || typeof ws.getLeavesOfType !== "function") return;
+      const srcDoc = sourceBtn && sourceBtn.ownerDocument;
+      for (const vt of viewTypes || []) {
+        const leaves = ws.getLeavesOfType(vt) || [];
+        if (leaves.length) {
+          focusRevealedTctLeaf(leaves[0], srcDoc, label);
+          return;
+        }
+      }
+    } catch (_) {}
+  };
+  const defs = [
+    { target: "zotero-desk", pluginId: "taxonomy-zotero-sync", viewTypes: ["taxonomy-zotero-sync-cc"], icon: "library", tone: "zotero", label: "Zotero Desk", tip: "L0 · Zotero Desk — Open Library & Sync", run: () => { const p = plugins["taxonomy-zotero-sync"]; if (p && typeof p.openCommandCenter === "function") return p.openCommandCenter("sync"); execCmd("taxonomy-zotero-sync:open-command-center"); } },
+    { target: "library-sentinel", pluginId: "taxonomy-zotero-sync", viewTypes: ["taxonomy-zotero-sync-sentinel"], icon: "shield-check", tone: "sentinel", label: "Library Sentinel", tip: "L0 · Library Sentinel — Open Right Sidebar (APA 7, Preprints, Filenames & Hygiene)", run: () => { const p = plugins["taxonomy-zotero-sync"]; if (p && typeof p.openSentinelSidebar === "function") return p.openSentinelSidebar(); execCmd("taxonomy-zotero-sync:open-sentinel-sidebar"); } },
+    { target: "taxonomy-notetaker", pluginId: "taxonomy-notetaker", viewTypes: [], icon: "highlighter", tone: "notetaker", label: "Taxonomy Note-Taker", tip: "L1 · Taxonomy Note-Taker — Open 9-Slot Coding Quick-Start Guide", run: () => { const p = plugins["taxonomy-notetaker"]; if (p && typeof p.openQuickStartGuide === "function") return p.openQuickStartGuide(); execCmd("taxonomy-notetaker:taxonomy-quick-start-guide"); } },
+    { target: "qualitative-studio", pluginId: "qualitative-studio", viewTypes: ["qualitative-studio-workspace", "qualitative-studio-view"], icon: "tags", tone: "qual", label: "Qualitative Studio", tip: "L1.5 · Qualitative Studio — Open CAQDAS Workspace", run: () => { const p = plugins["qualitative-studio"]; if (p && typeof p.activateView === "function") return p.activateView(); execCmd("qualitative-studio:open-qualitative-studio"); } },
+    { target: "command-center", pluginId: "taxonomy-pdf-triage", viewTypes: ["taxonomy-command-center"], icon: "layout-dashboard", tone: "cc", label: "Command Center", tip: "L2 · Taxonomy Triage — Open Command Center", run: () => { const p = plugins["taxonomy-pdf-triage"]; if (p && typeof p.activateCommandCenterView === "function") return p.activateCommandCenterView("objectives"); execCmd("taxonomy-pdf-triage:open-command-center"); } },
+    { target: "research-radar", pluginId: "taxonomy-pdf-triage", viewTypes: ["taxonomy-research-radar"], icon: "radar", tone: "radar", label: "Research Radar", tip: "L2 · Taxonomy Triage — Open Research Radar", run: () => { const p = plugins["taxonomy-pdf-triage"]; if (p && typeof p.activateResearchRadarView === "function") return p.activateResearchRadarView(); execCmd("taxonomy-pdf-triage:open-research-radar"); } },
+    { target: "taxonomy-constellation", pluginId: "taxonomy-constellation", viewTypes: [VIEW_TYPE_CONSTELLATION], icon: "sparkles", tone: "constellation", label: "Taxonomy Constellation", tip: "L3 · Taxonomy Constellation — Open Visual Literature Canvas", run: (btn) => { const p = plugins["taxonomy-constellation"]; if (p && typeof p.activateView === "function") return p.activateView(btn); execCmd("taxonomy-constellation:open-constellation"); } },
+    { target: "evidence-loom", pluginId: "evidence-loom", viewTypes: ["evidence-loom-workspace", "evidence-loom-view"], icon: "layers", tone: "loom", label: "Evidence Loom", tip: "L3.5 · Evidence Loom — Open Manuscript Outliner", run: () => { const p = plugins["evidence-loom"]; if (p && typeof p.activateView === "function") return p.activateView(); execCmd("evidence-loom:open-evidence-loom"); } },
+    { target: "citation-provenance", pluginId: "citation-provenance", viewTypes: ["citation-provenance-audit"], icon: "shield-check", tone: "shield", label: "Citation Provenance Auditor", tip: "L4 · Citation Provenance Auditor — Open Audit Sidebar", run: () => { const p = plugins["citation-provenance"]; if (p && typeof p.activateView === "function") return p.activateView(); execCmd("citation-provenance:open-sidebar"); } },
+    { target: "atelier-organon", pluginId: "atelier-organon", viewTypes: ["atelier-organon-view"], icon: "compass", tone: "organon", label: "Atelier Organon", tip: "L5 · Atelier Organon — Open AI Workbench", run: () => { const p = plugins["atelier-organon"]; if (p && typeof p.activateView === "function") return p.activateView(); execCmd("atelier-organon:open-workbench"); } },
+    { target: "vault-fleet-sync", pluginId: "vault-fleet-sync", viewTypes: ["vault-fleet-matrix-view"], icon: "folder-sync", tone: "fleet", label: "Vault Fleet Sync", tip: "L5 · Vault Fleet Sync — Open Fleet Matrix", run: () => { const p = plugins["vault-fleet-sync"]; if (p && typeof p.activateMatrixView === "function") return p.activateMatrixView(); execCmd("vault-fleet-sync:open-fleet-matrix"); } },
+  ];
+  const items = defs.filter((d) => d.target !== selfTarget && Boolean(plugins[d.pluginId]));
+  if (!items.length) return;
+  host.createSpan({ cls: "tct-suite-dock-sep" });
+  const dock = host.createDiv({ cls: "tct-suite-dock" });
+  for (const item of items) {
+    const btn = dock.createEl("button", { type: "button", cls: `tct-suite-icon-btn is-suite-${item.tone}` });
+    btn.setAttribute("data-suite-target", item.target);
+    btn.setAttribute("aria-label", item.tip);
+    if (typeof setIcon === "function") setIcon(btn, item.icon);
+    else btn.textContent = item.label[0];
+    setObsTip(btn, item.tip);
+    btn.addEventListener("click", () => {
+      Promise.resolve(item.run(btn)).then(() => focusIfCrossWindow(item.viewTypes, btn, item.label)).catch(() => {});
+    });
+  }
 }
 
 function appendSafeTctLogoSvg(host, svgMarkup) {
@@ -42,6 +155,70 @@ function appendSafeTctLogoSvg(host, svgMarkup) {
   } catch {
     // Graceful fallback if SVG parsing fails.
   }
+}
+
+function renderAporiaAtelierEmblemSVG(theme = "dark", size = 16) {
+  const isLight = theme === "light";
+  const ring = isLight ? "#4F46E5" : "#6366F1";
+  const spark = isLight ? "#7C3AED" : "#A78BFA";
+  const apex = isLight ? "#6D28D9" : "#8B5CF6";
+  const bar = isLight ? "#5B21B6" : "#7C3AED";
+  const nodeStroke = isLight ? "#DDD6FE" : "#C4B5FD";
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="${size}" height="${size}" role="img" aria-label="Aporia Atelier">`,
+    `<path d="M 19.8 4.2 A 11.4 11.4 0 1 0 23.8 8.2" fill="none" stroke="${ring}" stroke-width="1.75" stroke-linecap="round"/>`,
+    `<circle cx="22.3" cy="5.7" r="1.5" fill="${spark}"/>`,
+    `<path d="M 8.6 20.4 L 14 7.0 L 19.4 20.4" fill="none" stroke="${apex}" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"/>`,
+    `<line x1="10.6" y1="15.8" x2="17.4" y2="15.8" stroke="${bar}" stroke-width="1.45" stroke-linecap="round"/>`,
+    `<circle cx="14" cy="15.8" r="1.75" fill="${bar}" stroke="${nodeStroke}" stroke-width="0.9"/>`,
+    `</svg>`,
+  ].join("");
+}
+
+function appendTctAporiaAtelierMark(parent, label = "Taxonomy Constellation", { iconOnly = false, inModal = false } = {}) {
+  if (!parent) return null;
+  const theme = getTctUiTheme();
+  const mark = parent.createSpan({ cls: `tct-aa-mark${iconOnly ? " is-icon-only" : ""}${inModal ? " is-in-modal" : ""}` });
+  const tipBase = `Aporia Atelier · Scholarly Research Suite — ${label}`;
+  mark.setAttribute("aria-label", tipBase);
+  mark.setAttribute("data-tooltip-position", "top");
+  appendSafeTctLogoSvg(mark, renderAporiaAtelierEmblemSVG(theme, iconOnly ? 18 : 15));
+  if (!iconOnly) mark.createSpan({ cls: "tct-aa-mark-txt", text: "Aporia Atelier" });
+  const win = parent.ownerDocument && parent.ownerDocument.defaultView;
+  const appRef = (win && win.app) || (typeof window !== "undefined" && window.app) || null;
+  const cmds = appRef && appRef.commands && appRef.commands.commands;
+  const targetCmd = cmds && cmds["taxonomy-pdf-triage:open-command-center"]
+    ? "taxonomy-pdf-triage:open-command-center"
+    : cmds && cmds["taxonomy-constellation:constellation-how-to-read"]
+      ? "taxonomy-constellation:constellation-how-to-read"
+      : "";
+  const destLabel = targetCmd.indexOf("open-command-center") >= 0 ? "Command Center" : "Constellation Guide";
+  const go = (ev) => {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    if (!targetCmd) return;
+    try { appRef.commands.executeCommandById(targetCmd); } catch (_err) {}
+  };
+  if (targetCmd) {
+    mark.classList.add("is-clickable");
+    mark.setAttribute("role", "button");
+    mark.setAttribute("tabindex", "0");
+    mark.setAttribute("aria-label", `${tipBase} · Click to open ${destLabel}`);
+    mark.addEventListener("click", go);
+    mark.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") go(ev);
+    });
+  }
+  if (!iconOnly) {
+    const seal = parent.createEl("button", {
+      type: "button",
+      cls: `tct-aa-corner-seal${inModal ? " is-in-modal" : ""}`,
+    });
+    seal.setAttribute("aria-label", targetCmd ? `${tipBase} · Click to open ${destLabel}` : tipBase);
+    seal.setAttribute("data-tooltip-position", "top");
+    appendSafeTctLogoSvg(seal, renderAporiaAtelierEmblemSVG(theme, 24));
+    seal.addEventListener("click", go);
+  }
+  return mark;
 }
 
 /**
@@ -113,6 +290,7 @@ const DEFAULT_SETTINGS = {
   openaiJsonMode: true,
   louvainResolution: 1.0,
   excludeArchivalSlot8: true,
+  useZoteroDesk: true,
   enableZotFlowIdb: true,
   enableZoteroLocalApi: true,
   preferZotFlowLinks: true,
@@ -354,9 +532,18 @@ async function readZotFlowIdbStreaming({ filterParentKeys = null, maxRecords = 2
 
 // ── Zotero 7 Local API Reader (http://localhost:23119) ──────────────────────
 
-async function zoteroLocalGet(pathStr) {
+function resolveZoteroLocalApiBase(app) {
+  const port = Number(app && app.plugins && app.plugins.plugins && app.plugins.plugins["taxonomy-zotero-sync"] && app.plugins.plugins["taxonomy-zotero-sync"].settings && app.plugins.plugins["taxonomy-zotero-sync"].settings.localPort);
+  if (Number.isFinite(port) && port > 0 && port <= 65535) {
+    return `http://localhost:${Math.round(port)}`;
+  }
+  return ZOTERO_LOCAL_API;
+}
+
+async function zoteroLocalGet(pathStr, app) {
+  const baseUrl = resolveZoteroLocalApiBase(app);
   const res = await httpObsidian({
-    url: `${ZOTERO_LOCAL_API}${pathStr}`,
+    url: `${baseUrl}${pathStr}`,
     method: "GET",
     headers: { "Zotero-Allowed-Request": "1" },
   });
@@ -366,11 +553,11 @@ async function zoteroLocalGet(pathStr) {
   return res.json;
 }
 
-async function fetchZoteroLocalCollections() {
+async function fetchZoteroLocalCollections(app) {
   const all = [];
   let start = 0;
   while (start < 500) {
-    const cols = await zoteroLocalGet(`/api/users/0/collections?limit=100&start=${start}`);
+    const cols = await zoteroLocalGet(`/api/users/0/collections?limit=100&start=${start}`, app);
     if (!Array.isArray(cols) || !cols.length) break;
     for (const c of cols) {
       const key = c.key || (c.data && c.data.key) || "";
@@ -386,7 +573,7 @@ async function fetchZoteroLocalCollections() {
   return all;
 }
 
-async function fetchZoteroCollectionItemsWithChildren(collectionKey) {
+async function fetchZoteroCollectionItemsWithChildren(collectionKey, app) {
   const byKey = new Map();
   const addItem = (it) => {
     if (!it || typeof it !== "object") return;
@@ -398,7 +585,8 @@ async function fetchZoteroCollectionItemsWithChildren(collectionKey) {
   let start = 0;
   while (start < 1000) {
     const batch = await zoteroLocalGet(
-      `/api/users/0/collections/${encodeURIComponent(collectionKey)}/items?limit=100&start=${start}`
+      `/api/users/0/collections/${encodeURIComponent(collectionKey)}/items?limit=100&start=${start}`,
+      app
     );
     if (!Array.isArray(batch) || !batch.length) break;
     for (const it of batch) addItem(it);
@@ -416,7 +604,7 @@ async function fetchZoteroCollectionItemsWithChildren(collectionKey) {
     const pk = parent.key || (parent.data && parent.data.key);
     if (!pk) continue;
     try {
-      const ch = await zoteroLocalGet(`/api/users/0/items/${encodeURIComponent(pk)}/children?limit=100`);
+      const ch = await zoteroLocalGet(`/api/users/0/items/${encodeURIComponent(pk)}/children?limit=100`, app);
       if (Array.isArray(ch)) for (const c of ch) addItem(c);
     } catch (_) {}
   }
@@ -432,7 +620,7 @@ async function fetchZoteroCollectionItemsWithChildren(collectionKey) {
     let aStart = 0;
     while (aStart < 500) {
       try {
-        const ch = await zoteroLocalGet(`/api/users/0/items/${encodeURIComponent(ak)}/children?limit=100&start=${aStart}`);
+        const ch = await zoteroLocalGet(`/api/users/0/items/${encodeURIComponent(ak)}/children?limit=100&start=${aStart}`, app);
         if (!Array.isArray(ch) || !ch.length) break;
         for (const c of ch) addItem(c);
         if (ch.length < 100) break;
@@ -459,6 +647,41 @@ class FolderSuggestModal extends FuzzySuggestModal {
   onChooseItem(folder) { this.onChoose(folder); }
 }
 
+function renderTctModalHeader(modal, titleText, emblemLabel) {
+  const { contentEl } = modal;
+  if (modal.titleEl && modal.titleEl.parentElement) {
+    modal.titleEl.empty();
+    modal.titleEl.style.display = "none";
+  }
+  const uhead = PipelineGuideUI.renderUnifiedHeader(contentEl, modal.app, {
+    variant: "modal",
+    inModal: true,
+    extraClass: "tct-aa-modal-head",
+    rightClass: "tct-aa-modal-cluster",
+    tone: "constellation",
+    stageId: "l3",
+    bentoSvg: renderConstellationLogoBentoSVG(getTctUiTheme()),
+    title: titleText,
+    titleTag: "h3",
+  });
+  const cluster = uhead.rightEl;
+  if (PipelineGuideUI && typeof PipelineGuideUI.appendBetaBadge === "function") {
+    PipelineGuideUI.appendBetaBadge(cluster, modal.app, {
+      sourcePluginId: "taxonomy-constellation",
+      sourcePluginName: titleText,
+    });
+  }
+  if (PipelineGuideUI && typeof PipelineGuideUI.appendSuiteDoctorButton === "function") {
+    PipelineGuideUI.appendSuiteDoctorButton(cluster, modal.app, {
+      compact: true,
+      sourcePluginId: "taxonomy-constellation",
+      sourcePluginName: titleText,
+    });
+  }
+  appendTctAporiaAtelierMark(cluster, emblemLabel || titleText, { iconOnly: true, inModal: true });
+  return uhead.rootEl;
+}
+
 class MultiSelectNotesModal extends Modal {
   constructor(app, files, onConfirm) {
     super(app);
@@ -471,7 +694,7 @@ class MultiSelectNotesModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     this.modalEl?.addClass("tct-modal");
-    contentEl.createEl("h3", { text: "Multi-Select Vault Notes for Constellation" });
+    renderTctModalHeader(this, "Multi-Select Vault Notes for Constellation", "Multi-Select Notes");
     const search = contentEl.createEl("input", {
       type: "text",
       cls: "tct-search-input",
@@ -522,7 +745,7 @@ class ScopePickerModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     this.modalEl?.addClass("tct-modal");
-    contentEl.createEl("h3", { text: "Select Corpus Scope — Taxonomy Constellation" });
+    renderTctModalHeader(this, "Select Corpus Scope — Taxonomy Constellation", "Corpus Scope");
     contentEl.createEl("p", {
       cls: "setting-item-description",
       text: "All harvesting, TF-IDF/BM25, Louvain clustering, Swanson A-B-C structural holes, Gap-to-Finding matching, and Reviewer #2 audits run 100% offline locally (zero API cost).",
@@ -555,7 +778,15 @@ class ScopePickerModal extends Modal {
     addInGrid("🗂️", "Pick Any Vault Folder...", "Browse and select any literature folder in your vault.", () => this.onSelectScope({ kind: "pick-folder" }));
     addInGrid("☑️", "Multi-Select Notes...", "Cherry-pick specific papers or synthesis notes to cross-analyze.", () => this.onSelectScope({ kind: "multi-select" }));
     addInGrid("📋", "From Batch Triage Report (_Triage_Reports/)", "Load sources and reloadable Methodology Pack from a saved Triage Report.", () => this.onSelectScope({ kind: "triage-report" }));
-    addInGrid("📚", "Zotero Collection (Local API localhost:23119)", "Harvest PDF highlights and child notes directly from a running Zotero 7 collection.", () => this.onSelectScope({ kind: "zotero-collection" }));
+    const zdActive = Boolean(this.plugin.getZoteroDeskApi && this.plugin.getZoteroDeskApi());
+    addInGrid(
+      "📚",
+      zdActive ? "Zotero Collection (Zotero Desk + Groups)" : "Zotero Collection (Local API localhost:23119)",
+      zdActive
+        ? "Harvest PDF highlights and child notes across Personal & Group Libraries via Zotero Desk (instant, offline-ready)."
+        : "Harvest PDF highlights and child notes directly from a running Zotero 7 collection.",
+      () => this.onSelectScope({ kind: "zotero-collection" })
+    );
     addInGrid("🌍", "Whole Vault Coded Corpus", "Scan all Markdown notes carrying [!tnt-1..9] callouts or Zing/manual highlights.", () => this.onSelectScope({ kind: "whole-vault" }));
     addInGrid("🧪", "Launch 60-Second Interactive Demo (In-Memory)", "Load the bundled 8-paper CC-BY Human-AI Trust Starter Pack — zero files written to vault.", () => this.onSelectScope({ kind: "demo" }));
 
@@ -575,10 +806,10 @@ class ConstellationDisciplinePresetModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     this.modalEl?.addClass("tct-modal");
-    contentEl.createEl("h3", { text: "📚 Curated Discipline Methodology Presets" });
+    renderTctModalHeader(this, "Curated Discipline Methodology Presets", "Discipline Presets");
     contentEl.createEl("p", {
       cls: "setting-item-description",
-      text: "Zero-PII starter packs with 9 tailored semantic color slots and 2 pre-primed Research Objectives. Imports directly into Constellation and syncs automatically to companion Researcher Suite plugins.",
+      text: "Zero-PII starter packs with 9 tailored semantic color slots and 2 pre-primed Research Objectives. Imports directly into Constellation and syncs automatically to companion Aporia Atelier plugins.",
     });
 
     const gallery = contentEl.createDiv({ cls: "tct-preset-gallery" });
@@ -640,7 +871,7 @@ class IndividualNotePickerModal extends Modal {
     contentEl.empty();
     this.modalEl?.addClass("tct-modal");
     const parsed = this.parsed;
-    contentEl.createEl("h3", { text: `📑 Individual Notes — ${parsed.displayAuthorYear}` });
+    renderTctModalHeader(this, `Individual Notes — ${parsed.displayAuthorYear}`, "Individual Notes");
     contentEl.createEl("p", {
       cls: "setting-item-description",
       text: `${parsed.title} · Multi-note ZotFlow file (${parsed.childNotes.length} child note${parsed.childNotes.length === 1 ? "" : "s"}, ${parsed.annotations.length} PDF annotation${parsed.annotations.length === 1 ? "" : "s"}). Pick any item to open as a clean standalone .md note (original ZotFlow file stays untouched).`,
@@ -756,7 +987,7 @@ class ExportConstellationModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     this.modalEl?.addClass("tct-modal");
-    contentEl.createEl("h3", { text: "Export Cross-Corpus Constellation" });
+    renderTctModalHeader(this, "Export Cross-Corpus Constellation", "Export Constellation");
     contentEl.createEl("p", {
       cls: "setting-item-description",
       text: `Output folder: ${this.plugin.settings.outputFolder} · Zero external network calls · True-color circular dots everywhere.`,
@@ -779,10 +1010,38 @@ class ExportConstellationModal extends Modal {
     });
 
     const list = contentEl.createDiv({ cls: "tct-picker-list" });
-    const addExp = (title, desc, fn) => {
-      const row = list.createDiv({ cls: "tct-clickable-row" });
-      row.createEl("strong", { text: title });
-      row.createSpan({ cls: "setting-item-description", text: desc });
+    const stageExportResult = async (res) => {
+      const paths = [];
+      if (typeof res === "string" && res) paths.push(res);
+      else if (res && typeof res === "object") {
+        if (res.csvPath) paths.push(res.csvPath);
+        if (res.basePath) paths.push(res.basePath);
+      }
+      if (paths.length) {
+        await this.plugin.stagePathsInShareKit(paths, { openDrawer: true });
+      }
+    };
+    const addExp = (title, desc, fn, { shareable = false } = {}) => {
+      const row = list.createDiv({ cls: "tct-clickable-row tct-export-row" });
+      const copy = row.createDiv({ cls: "tct-export-row-copy" });
+      copy.createEl("strong", { text: title });
+      copy.createSpan({ cls: "setting-item-description", text: desc });
+      if (shareable) {
+        const acts = row.createDiv({ cls: "tct-export-row-actions" });
+        const skBtn = acts.createEl("button", {
+          type: "button",
+          cls: "tct-btn tct-btn-sm tct-share-kit-btn",
+          text: "🎁 + Share Kit",
+        });
+        setObsTip(skBtn, "Export file to vault and stage directly into the Colleague Share Kit Cart");
+        skBtn.addEventListener("click", async (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          this.close();
+          const saved = await fn();
+          await stageExportResult(saved);
+        });
+      }
       row.addEventListener("click", async () => {
         this.close();
         await fn();
@@ -792,27 +1051,32 @@ class ExportConstellationModal extends Modal {
     addExp(
       "🎨 Panoramic Corpus Synthesis Mural (.excalidraw.md)",
       "5-Zone editable Excalidraw canvas with cluster neighborhoods, curved tension/bridge arrows, Gap River, and manual-edit hash guard.",
-      () => this.plugin.exportPanoramicMural(this.state, "excalidraw", chosenTheme)
+      () => this.plugin.exportPanoramicMural(this.state, "excalidraw", chosenTheme),
+      { shareable: true }
     );
     addExp(
       "📐 Panoramic Mural — Pure Vector (.svg)",
       "Crisp standalone vector SVG with true-color circular dots and clickable zotero:// & obsidian:// quote links.",
-      () => this.plugin.exportPanoramicMural(this.state, "svg", chosenTheme)
+      () => this.plugin.exportPanoramicMural(this.state, "svg", chosenTheme),
+      { shareable: true }
     );
     addExp(
       "📄 Panoramic Mural — Shareable Vector (.pdf)",
       "Pure-JS PDF 1.4 poster with embedded clickable /URI link hotspots — zero browser print artifacts.",
-      () => this.plugin.exportPanoramicMural(this.state, "pdf", chosenTheme)
+      () => this.plugin.exportPanoramicMural(this.state, "pdf", chosenTheme),
+      { shareable: true }
     );
     addExp(
       "📝 Convergence & Contradiction Synthesis Report (.md)",
       "Structured Markdown synthesis report with true-color dots, Slot 6 methodological clashes, Gap ledger, Swanson bridges, and Reviewer #2 scorecard.",
-      () => this.plugin.exportSynthesisReportMarkdown(this.state)
+      () => this.plugin.exportSynthesisReportMarkdown(this.state),
+      { shareable: true }
     );
     addExp(
       "🗂️ Living Obsidian .base + UTF-8 BOM .csv Evidence Matrix",
       "Generates a 3-view Obsidian Bases file plus an Excel/R/Python-ready CSV matrix across all sources and active objective lenses.",
-      () => this.plugin.exportMatrixAndBase(this.state)
+      () => this.plugin.exportMatrixAndBase(this.state),
+      { shareable: true }
     );
     addExp(
       "💾 Hydrate .base Properties (tct_* Frontmatter)",
@@ -822,8 +1086,158 @@ class ExportConstellationModal extends Modal {
     addExp(
       "🌐 Standalone Interactive Advisor Brief (.html)",
       "Self-contained zero-CDN single HTML file for advisors or co-authors with interactive slot/track filters, embedded SVG graph, and print stylesheet.",
-      () => this.plugin.exportStandaloneAdvisorBrief(this.state)
+      () => this.plugin.exportStandaloneAdvisorBrief(this.state),
+      { shareable: true }
     );
+    addExp(
+      "📅 Paradigm-Shift Timeline (.svg)",
+      "Horizontal cluster swimlanes over publication years with Gap→Finding & Swanson A-B-C arcs and Layer 4 integrity rings.",
+      () => this.plugin.exportParadigmTimelineSvg(this.state),
+      { shareable: true }
+    );
+  }
+}
+
+class SnowballModal extends Modal {
+  constructor(app, plugin, view, hostDoc = null) {
+    super(app);
+    this.plugin = plugin;
+    this.view = view;
+    this.hostDoc = hostDoc;
+    this.busy = false;
+    this.statusMsg = "";
+  }
+
+  onOpen() {
+    if (!this.__aaHostEscBound && this.hostDoc && this.containerEl && this.hostDoc.body && this.containerEl.parentNode !== this.hostDoc.body) {
+      this.hostDoc.body.appendChild(this.containerEl);
+      const onEsc = (ev) => {
+        if (ev.key === "Escape") {
+          if (ev.defaultPrevented) return;
+          const isTop =
+            PipelineGuideUI && typeof PipelineGuideUI.isTopmostModalInDoc === "function"
+              ? PipelineGuideUI.isTopmostModalInDoc(this.containerEl || this.modalEl)
+              : (() => {
+                  const all = this.hostDoc && typeof this.hostDoc.querySelectorAll === "function"
+                    ? this.hostDoc.querySelectorAll(".modal-container")
+                    : null;
+                  return !all || !all.length || all[all.length - 1] === this.containerEl;
+                })();
+          if (!isTop) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+          this.close();
+        }
+      };
+      this.hostDoc.addEventListener("keydown", onEsc, true);
+      this._hostEscCleanup = () => {
+        this.hostDoc.removeEventListener("keydown", onEsc, true);
+        this._hostEscCleanup = null;
+      };
+    }
+    this.modalEl?.addClass("tct-modal");
+    this.modalEl?.addClass("tct-snowball-modal");
+    this.render();
+  }
+
+  render() {
+    const { contentEl } = this;
+    contentEl.empty();
+    const corpus = this.view.state.corpus;
+    const seeds = Core.extractSeedWorksForSnowball(corpus);
+    const withDoi = seeds.filter((s) => Boolean(s.doi)).length;
+
+    const snowHeadRow = renderTctModalHeader(this, "Open Citation Snowballing & Missing Pillars", "Citation Snowballing");
+    void snowHeadRow;
+    contentEl.createEl("p", {
+      cls: "setting-item-description",
+      text: `${seeds.length} seed paper(s) in current constellation · ${withDoi} with DOI. Live OpenAlex lookup sends only bare DOIs after you click Run (zero note prose transmitted).`,
+    });
+
+    const actRow = contentEl.createDiv({ cls: "tct-header-group" });
+    const runBtn = actRow.createEl("button", {
+      type: "button",
+      cls: "tct-btn is-primary",
+      text: this.busy ? "Snowballing…" : "🔍 Run OpenAlex Snowball",
+    });
+    runBtn.disabled = this.busy || withDoi === 0;
+    runBtn.addEventListener("click", async () => {
+      this.busy = true;
+      this.statusMsg = "Querying OpenAlex (forward + backward links)…";
+      this.render();
+      try {
+        const res = await this.plugin.runOpenAlexSnowball(corpus, (msg) => {
+          this.statusMsg = msg;
+          const st = contentEl.querySelector(".tct-snowball-status");
+          if (st) st.textContent = msg;
+        });
+        this.view.state.snowballResult = res;
+        this.statusMsg = `Done: ${res.candidates.length} Missing Pillar candidate(s) ranked.`;
+      } catch (err) {
+        this.statusMsg = `OpenAlex query failed: ${err && err.message ? err.message : String(err)}`;
+      } finally {
+        this.busy = false;
+        this.render();
+      }
+    });
+
+    const demoBtn = actRow.createEl("button", { type: "button", cls: "tct-btn", text: "✨ Offline Demo Preview" });
+    demoBtn.disabled = this.busy;
+    demoBtn.addEventListener("click", () => {
+      this.view.state.snowballResult = Core.buildDemoSnowballResult(corpus);
+      this.statusMsg = "Loaded deterministic offline Missing Pillar preview (0 network requests).";
+      this.render();
+    });
+
+    const sr = this.view.state.snowballResult;
+    if (sr && Array.isArray(sr.candidates) && sr.candidates.length) {
+      const ghostBtn = actRow.createEl("button", {
+        type: "button",
+        cls: `tct-btn${this.view.state.showSnowballGhosts ? " is-active" : ""}`,
+        text: this.view.state.showSnowballGhosts ? "👻 Hide Ghost Nodes" : "👻 Show Ghost Nodes on Canvas",
+      });
+      ghostBtn.addEventListener("click", () => {
+        this.view.state.showSnowballGhosts = !this.view.state.showSnowballGhosts;
+        this.view.drawCanvas();
+        this.render();
+      });
+
+      const logBtn = actRow.createEl("button", { type: "button", cls: "tct-btn", text: "💾 Save PRISMA TARCiS Log (.md)" });
+      logBtn.addEventListener("click", () => this.plugin.savePrismaTarcisLog(sr, corpus?.scopeLabel || "Constellation"));
+    }
+
+    if (this.statusMsg) {
+      contentEl.createDiv({ cls: "tct-snowball-status setting-item-description", text: this.statusMsg });
+    }
+
+    if (sr && Array.isArray(sr.candidates) && sr.candidates.length) {
+      const list = contentEl.createDiv({ cls: "tct-snowball-list" });
+      for (const c of sr.candidates.slice(0, 15)) {
+        const card = list.createDiv({ cls: "tct-snowball-card" });
+        const top = card.createDiv({ cls: "tct-quote-meta" });
+        top.createSpan({ cls: "tct-snowball-score", text: `Score ${c.pillarScore}` });
+        top.createSpan({ cls: "tct-snowball-dir", text: c.direction === "both" ? "⇄ Both" : c.direction === "forward" ? "→ Forward" : "← Backward" });
+        top.createSpan({ cls: "tct-pill", text: `Cited ${c.citedByCount}×` });
+        top.createSpan({ cls: "tct-pill", text: `${c.seedLinksCount} seed(s)` });
+        card.createEl("strong", { text: c.title });
+        const meta = card.createDiv({ cls: "setting-item-description", text: `${c.authors} · ${c.year || "n.d."}${c.doi ? ` · ${c.doi}` : ""}` });
+        if (c.oaPdfUrl && /^https?:\/\//i.test(String(c.oaPdfUrl).trim())) {
+          const safeOaUrl = String(c.oaPdfUrl).trim();
+          const oaBtn = card.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "📄 Open OA Link" });
+          oaBtn.addEventListener("click", () => {
+            const w = oaBtn.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
+            if (w && typeof w.open === "function") w.open(safeOaUrl, "_blank", "noopener,noreferrer");
+          });
+        }
+        void meta;
+      }
+    }
+  }
+
+  onClose() {
+    if (typeof this._hostEscCleanup === "function") this._hostEscCleanup();
+    this.contentEl.empty();
   }
 }
 
@@ -836,7 +1250,7 @@ class ConfirmLLMSynthesisModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     this.modalEl?.addClass("tct-modal");
-    contentEl.createEl("h3", { text: `Confirm Optional AI Synthesis (${this.info.trackLabel})` });
+    renderTctModalHeader(this, `Confirm Optional AI Synthesis (${this.info.trackLabel})`, "AI Synthesis");
     const box = contentEl.createDiv({ cls: "tct-card" });
     box.createEl("p", {
       text: `You are about to send ${this.info.atomCount} verified verbatim epistemic atoms (~${this.info.charCount.toLocaleString()} chars) to ${this.info.providerLabel} (${this.info.endpoint}).`,
@@ -858,24 +1272,48 @@ class ConfirmLLMSynthesisModal extends Modal {
 // ── M4 In-App "? How to Read Your Constellation" 4-Tab Visual Walkthrough ───
 
 class HowToReadConstellationModal extends Modal {
-  constructor(app, plugin, onLaunchDemo) {
+  constructor(app, plugin, onLaunchDemo, initialTab = "nodes") {
     super(app);
     this.plugin = plugin;
     this.onLaunchDemo = onLaunchDemo;
-    this.activeTab = "nodes";
+    this.activeTab = initialTab || "nodes";
+  }
+  open() {
+    if (PipelineGuideUI && typeof PipelineGuideUI.openStudioGuideModal === "function") {
+      const actions = [];
+      if (typeof this.onLaunchDemo === "function") {
+        actions.push({
+          label: "🧪 Launch 60-Second Demo",
+          accent: true,
+          closeOnClick: true,
+          onClick: () => this.onLaunchDemo(),
+        });
+      }
+      return PipelineGuideUI.openStudioGuideModal(this.app, "taxonomy-constellation", {
+        initialTab: this.activeTab,
+        actions,
+        targetDoc: this.hostDoc,
+        sourceEl: this.sourceEl,
+      });
+    }
+    return super.open();
   }
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
     this.modalEl?.addClass("tct-modal");
-    contentEl.createEl("h2", { text: "How to Read Your Taxonomy Constellation" });
+    renderTctModalHeader(this, "How to Read Your Taxonomy Constellation", "Visual Guide");
 
     const tabsBar = contentEl.createDiv({ cls: "tct-tabs" });
     const body = contentEl.createDiv();
+    const footer = contentEl.createDiv({ cls: "tct-guide-footer" });
+    const gotItBtn = footer.createEl("button", { type: "button", cls: "tct-btn is-primary", text: "Got it" });
+    gotItBtn.addEventListener("click", () => this.close());
     const tabs = [
       { id: "nodes", label: "Reading Multi-Ring Nodes" },
-      { id: "uv", label: "4 Invisible Lines & UV Blacklight" },
+      { id: "uv", label: "Invisible Lines & UV Blacklight" },
       { id: "tracks", label: "Objective-Guided vs. Epoché" },
+      { id: "tags", label: "Tag Tree, Links & Snowballing" },
       { id: "demo", label: "Launch 60-Second Demo" },
     ];
 
@@ -883,6 +1321,7 @@ class HowToReadConstellationModal extends Modal {
       tabsBar.empty();
       for (const t of tabs) {
         const b = tabsBar.createEl("button", {
+          type: "button",
           cls: `tct-tab-btn${this.activeTab === t.id ? " is-active" : ""}`,
           text: t.label,
         });
@@ -890,33 +1329,48 @@ class HowToReadConstellationModal extends Modal {
       }
       body.empty();
       const doc = getDoc(body);
+      const hostDoc = (this.containerEl && this.containerEl.ownerDocument) || (this.contentEl && this.contentEl.ownerDocument) || doc;
+      const isLight = Boolean(
+        hostDoc &&
+        hostDoc.body &&
+        hostDoc.body.classList &&
+        typeof hostDoc.body.classList.contains === "function" &&
+        hostDoc.body.classList.contains("theme-light")
+      );
 
       if (this.activeTab === "nodes") {
         body.createEl("p", {
           text: "Each paper appears as a Multi-Ring Epistemic Node whose outer arc proportions encode its exact 9-color taxonomy profile—letting you tell a Methods-heavy paper from a Findings-heavy or Critique-heavy paper at a glance.",
         });
-        // Crisp pure-DOM vector diagram illustrating Multi-Ring Node
+        // Crisp pure-DOM theme-aware vector diagram illustrating Multi-Ring Node
+        const svgBg = isLight ? "#F8FAFC" : "#111724";
+        const svgBorder = isLight ? "#CBD5E1" : "#1E293B";
+        const nodeFill = isLight ? "#FFFFFF" : "#182032";
+        const nodeStroke = isLight ? "#94A3B8" : "#475569";
+        const starFill = isLight ? "#0F172A" : "#F8FAFC";
+        const labelTextFill = isLight ? "#334155" : "#CBD5E1";
+        const starDotColor = isLight ? "#D97706" : "#FFD400";
         const svg = createSvgNode(doc, "svg", { viewBox: "0 0 560 155", class: "tct-guide-svg" });
         if (svg) {
-          svg.appendChild(createSvgNode(doc, "rect", { x: 0, y: 0, width: 560, height: 155, fill: "#111724" }));
+          svg.appendChild(createSvgNode(doc, "rect", { x: 0.5, y: 0.5, width: 559, height: 154, rx: 8, fill: svgBg, stroke: svgBorder, "stroke-width": 1 }));
           // Sample multi-ring node
           svg.appendChild(createSvgNode(doc, "circle", { cx: 95, cy: 78, r: 42, fill: "none", stroke: "#A855F7", "stroke-width": 2, "stroke-dasharray": "4 3" }));
-          svg.appendChild(createSvgNode(doc, "circle", { cx: 95, cy: 78, r: 30, fill: "#182032", stroke: "#5FB236", "stroke-width": 7, "stroke-dasharray": "75 120" }));
+          svg.appendChild(createSvgNode(doc, "circle", { cx: 95, cy: 78, r: 30, fill: nodeFill, stroke: "#5FB236", "stroke-width": 7, "stroke-dasharray": "75 120" }));
           svg.appendChild(createSvgNode(doc, "circle", { cx: 95, cy: 78, r: 30, fill: "none", stroke: "#9956BE", "stroke-width": 7, "stroke-dasharray": "48 150", "stroke-dashoffset": "-78" }));
           svg.appendChild(createSvgNode(doc, "circle", { cx: 95, cy: 78, r: 30, fill: "none", stroke: "#E56EEE", "stroke-width": 7, "stroke-dasharray": "36 160", "stroke-dashoffset": "-129" }));
-          svg.appendChild(createSvgNode(doc, "circle", { cx: 95, cy: 78, r: 22, fill: "#182032", stroke: "#475569", "stroke-width": 1.2 }));
-          const tStar = createSvgNode(doc, "text", { x: 95, y: 83, "text-anchor": "middle", fill: "#F8FAFC", "font-size": 14, "font-weight": 700 });
+          svg.appendChild(createSvgNode(doc, "circle", { cx: 95, cy: 78, r: 22, fill: nodeFill, stroke: nodeStroke, "stroke-width": 1.2 }));
+          const tStar = createSvgNode(doc, "text", { x: 95, y: 83, "text-anchor": "middle", fill: starFill, "font-size": 14, "font-weight": 700 });
           tStar.textContent = "★";
           svg.appendChild(tStar);
           const labels = [
             [185, 36, "#5FB236", "Outer Donut Arcs: True-color 9-slot distribution (Findings, Methods, Gaps...)"],
-            [185, 64, "#F8FAFC", "Inner Circle Size: Scales with total verified epistemic atoms"],
-            [185, 92, "#FFD400", "★ Center Star: Top-decile Brandes Betweenness Broker bridging clusters"],
+            [185, 64, starFill, "Inner Circle Size: Scales with total verified epistemic atoms"],
+            [185, 92, starDotColor, "★ Center Star: Top-decile Brandes Betweenness Broker bridging clusters"],
             [185, 120, "#A855F7", "Dashed Violet Orbit: Maverick / Outlier paper deviating from consensus"],
           ];
           for (const [lx, ly, col, txt] of labels) {
             svg.appendChild(createSvgNode(doc, "circle", { cx: lx, cy: ly - 4, r: 4.5, fill: col }));
-            const tEl = createSvgNode(doc, "text", { x: lx + 12, y: ly, fill: "#CBD5E1", "font-size": 12 });
+            const tEl = createSvgNode(doc, "text", { x: lx + 12, y: ly, fill: labelTextFill, "font-size": 12 });
             tEl.textContent = txt;
             svg.appendChild(tEl);
           }
@@ -955,6 +1409,20 @@ class HowToReadConstellationModal extends Modal {
         cardB.createEl("p", {
           text: "Use when bracketing your prior assumptions to uncover unasked dissertation gaps, cross-silo ethical tensions, Maverick outliers, and Swanson A-B-C bridges. Strictly strips all Research Objectives before optional LLM passes and unconditionally drops any claim with fewer than 2 surviving cross-paper atom IDs.",
         });
+      } else if (this.activeTab === "tags") {
+        const list = body.createDiv({ cls: "tct-picker-list" });
+        const features = [
+          ["#34D399", "🌳 Nested Tag Tree Explorer", "Click 🌳 Tag Tree in the Constellation toolbar to browse hierarchical / and :: tags across Vault frontmatter, #subcode chips, and Zotero Desk items with OR / AND filtering and 1-click canvas focus."],
+          ["#FACC15", "🔗 Cross-PDF Manual Annotation Edges (Gold)", "Embed cross-PDF zotero://open-pdf/...&annotation=... deep links inside notes or Zotero annotations to render luminous Gold manual-link arcs with typed relations (Supports, Contrasts, Extends, Method)."],
+          ["#38BDF8", "❄️ Citation Snowballing & ⚖️ Toulmin Stance Map", "Click ❄️ Snowball to rank backward/forward Missing Pillar candidates (ghost nodes + PRISMA TARCiS log), or filter canvas arcs by Toulmin stance in the right drawer."],
+        ];
+        for (const [hex, heading, desc] of features) {
+          const card = list.createDiv({ cls: "tct-card" });
+          const h = card.createDiv({ cls: "tct-header-group" });
+          appendSwatchDot(h, hex);
+          h.createEl("strong", { text: heading });
+          card.createSpan({ cls: "setting-item-description", text: desc });
+        }
       } else {
         body.createEl("p", {
           text: "Load the bundled 8-paper CC-BY 4.0 Human-AI Trust & Decision-Making Starter Pack purely in memory (zero files written to your vault or Zotero library) to experience:",
@@ -987,12 +1455,835 @@ class HowToReadConstellationModal extends Modal {
   }
 }
 
+class NestedTagTreeModal extends Modal {
+  constructor(app, plugin, view = null) {
+    super(app);
+    this.plugin = plugin;
+    this.view = view;
+    this.query = "";
+    this.mode = "OR";
+    this.nestedOnly = false;
+    this.typeFilter = "all";
+    this.splitPct = 46;
+    this.showHelp = false;
+    this.selectedIds = new Set();
+    this.expandedIds = new Set();
+    this.items = [];
+    this.tree = [];
+    this.maxSubtreeCount = 1;
+    this.nestedBranchCount = 0;
+    this.totalTagNodes = 0;
+  }
+
+  async onOpen() {
+    this.modalEl?.addClass("tct-modal");
+    this.modalEl?.addClass("tct-tag-tree-modal");
+    await this.collectTags();
+    // Auto-expand top-level hierarchical branches (up to 15) so tree structure is immediately visible
+    let expanded = 0;
+    for (const n of this.tree) {
+      if (n.hasChildren && expanded < 15) {
+        this.expandedIds.add(n.id);
+        expanded++;
+      }
+    }
+    this.render();
+  }
+
+  onClose() {
+    if (typeof this._cleanupSplitDrag === "function") this._cleanupSplitDrag();
+    this.contentEl.empty();
+  }
+
+  classifyVaultItemType(file, fm, src) {
+    const p = String((file && file.path) || "");
+    const base = String((file && file.basename) || "");
+    if (p.endsWith(".excalidraw.md") || Boolean(fm && fm["excalidraw-plugin"])) return "visual_book";
+    if (
+      (fm && Object.keys(fm).some((k) => k.startsWith("tpt_"))) ||
+      /(?:^|\/)(?:_Triage_Reports|_Synthesis|Synthesis_Matrix|Triage_Report)/i.test(p)
+    ) {
+      return "triage_synthesis";
+    }
+    if (
+      Boolean(
+        src ||
+        (fm && (fm.citekey || fm.citation_key || fm.doi || fm.zotero_key || fm.zotero_item_key || fm.itemType)) ||
+        /^@[A-Za-z0-9]/.test(base)
+      )
+    ) {
+      return "lit_note";
+    }
+    return "general_note";
+  }
+
+  async collectTags() {
+    const itemsByKey = new Map();
+    const ensureItem = (key, meta) => {
+      if (!itemsByKey.has(key)) {
+        itemsByKey.set(key, {
+          key,
+          title: meta.title || key,
+          year: meta.year || "",
+          notePath: meta.notePath || "",
+          zoteroKey: meta.zoteroKey || "",
+          sourceId: meta.sourceId || "",
+          itemType: meta.itemType || "general_note",
+          tags: new Set(),
+        });
+      }
+      const rec = itemsByKey.get(key);
+      if (meta.notePath && !rec.notePath) rec.notePath = meta.notePath;
+      if (meta.zoteroKey && !rec.zoteroKey) rec.zoteroKey = meta.zoteroKey;
+      if (meta.sourceId && !rec.sourceId) rec.sourceId = meta.sourceId;
+      if (meta.itemType && rec.itemType === "general_note") rec.itemType = meta.itemType;
+      return rec;
+    };
+
+    const activeSources = (this.view && this.view.state && this.view.state.corpus && this.view.state.corpus.sources) || [];
+    const sourceByPath = new Map();
+    const sourceByZotKey = new Map();
+    for (const s of activeSources) {
+      if (s?.obsidian?.primaryNotePath) sourceByPath.set(s.obsidian.primaryNotePath, s);
+      if (s?.zotero?.parentKey) sourceByZotKey.set(String(s.zotero.parentKey).toUpperCase(), s);
+    }
+
+    const mdFiles = this.app.vault.getMarkdownFiles();
+    for (const f of mdFiles) {
+      const cache = this.app.metadataCache.getFileCache(f) || {};
+      const fm = cache.frontmatter || {};
+      const rawTags = [];
+      if (Array.isArray(fm.tags)) rawTags.push(...fm.tags);
+      else if (typeof fm.tags === "string") rawTags.push(...fm.tags.split(/[,\s]+/));
+      if (Array.isArray(cache.tags)) {
+        for (const t of cache.tags) if (t && t.tag) rawTags.push(t.tag);
+      }
+      let txt = "";
+      try {
+        txt = await this.app.vault.cachedRead(f);
+      } catch (_) {}
+      if (txt && (txt.includes("data-subcode=") || txt.includes("data-tnt-subcode="))) {
+        const subRe = /data-(?:tnt-)?subcode=["']([^"']+)["']/g;
+        let sm;
+        while ((sm = subRe.exec(txt)) !== null) {
+          if (sm[1]) rawTags.push(sm[1]);
+        }
+      }
+      const cleanTags = rawTags.map((t) => String(t || "").replace(/^#+/, "").trim()).filter(Boolean);
+      if (!cleanTags.length) continue;
+      const src = sourceByPath.get(f.path);
+      const ym = /\b(1[89]\d{2}|20\d{2})\b/.exec(String(fm.year || fm.date || ""));
+      const itemType = this.classifyVaultItemType(f, fm, src);
+      const rec = ensureItem(`vault:${f.path}`, {
+        title: (src && src.displayAuthorYear) || fm.title || f.basename,
+        year: (src && src.year) || (ym ? ym[1] : ""),
+        notePath: f.path,
+        sourceId: (src && src.sourceId) || "",
+        itemType,
+      });
+      for (const ct of cleanTags) rec.tags.add(ct);
+    }
+
+    const zdApi = this.plugin.getZoteroDeskApi && this.plugin.getZoteroDeskApi();
+    if (zdApi && typeof zdApi.getItems === "function") {
+      try {
+        for (const row of zdApi.getItems() || []) {
+          if (!row || !Array.isArray(row.tags) || !row.tags.length) continue;
+          const zk = String(row.key || "").toUpperCase();
+          const src = sourceByZotKey.get(zk);
+          const rec = ensureItem(`zotero:${row.libraryScope || "users/0"}:${zk}`, {
+            title: (src && src.displayAuthorYear) || row.title || zk,
+            year: row.year || "",
+            notePath: (src && src.obsidian && src.obsidian.primaryNotePath) || "",
+            zoteroKey: zk,
+            sourceId: (src && src.sourceId) || "",
+            itemType: "lit_note",
+          });
+          for (const t of row.tags) {
+            const clean = String(typeof t === "string" ? t : (t && t.tag) || "").replace(/^#+/, "").trim();
+            if (clean) rec.tags.add(clean);
+          }
+        }
+      } catch (_) {}
+    }
+
+    this.items = [...itemsByKey.values()].map((r) => ({
+      key: r.key,
+      title: r.title,
+      year: r.year,
+      notePath: r.notePath,
+      zoteroKey: r.zoteroKey,
+      sourceId: r.sourceId,
+      itemType: r.itemType || "general_note",
+      tags: [...r.tags],
+    }));
+    this.tree = TagTree.buildNestedTagTree(this.items);
+    let maxC = 1;
+    let nestedBranches = 0;
+    let totalNodes = 0;
+    const scanStats = (nodes) => {
+      for (const n of nodes || []) {
+        totalNodes++;
+        if ((n.subtreeCount || 0) > maxC) maxC = n.subtreeCount;
+        if (n.hasChildren) {
+          nestedBranches++;
+          scanStats(n.children);
+        }
+      }
+    };
+    scanStats(this.tree);
+    this.maxSubtreeCount = maxC;
+    this.nestedBranchCount = nestedBranches;
+    this.totalTagNodes = totalNodes;
+  }
+
+  collectExpandableIds(nodes, out) {
+    for (const n of nodes || []) {
+      if (n.hasChildren) {
+        out.add(n.id);
+        this.collectExpandableIds(n.children, out);
+      }
+    }
+  }
+
+  findNodeById(nodes, id) {
+    for (const n of nodes || []) {
+      if (n.id === id) return n;
+      if (n.children && n.children.length) {
+        const hit = this.findNodeById(n.children, id);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+
+  renderVisualHelpSVG(theme) {
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0f172a";
+    const card = isLight ? "#ffffff" : "#1e293b";
+    const bd = isLight ? "#cbd5e1" : "#334155";
+    const txt = isLight ? "#0f172a" : "#e2e8f0";
+    const muted = isLight ? "#475569" : "#94a3b8";
+    const line = isLight ? "#a78bfa" : "#6366f1";
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 124" width="100%" height="124" role="img" aria-label="Nested Tag Tree workflow diagram">`,
+      `<rect x="1" y="1" width="638" height="122" rx="10" fill="${bg}" stroke="${bd}" stroke-width="1"/>`,
+      // Step 1: Nested Hierarchy Tree
+      `<rect x="12" y="12" width="206" height="100" rx="8" fill="${card}" stroke="${bd}"/>`,
+      `<text x="24" y="30" fill="#818cf8" font-size="10" font-weight="700" font-family="system-ui,sans-serif">1. HIERARCHICAL TREE (/ OR ::)</text>`,
+      `<circle cx="28" cy="48" r="4" fill="#818cf8"/>`,
+      `<text x="38" y="52" fill="${txt}" font-size="11" font-weight="600" font-family="ui-monospace,monospace">#theory</text>`,
+      `<rect x="172" y="40" width="34" height="15" rx="7" fill="rgba(99,102,241,0.22)"/>`,
+      `<text x="189" y="51" text-anchor="middle" fill="#a5b4fc" font-size="9.5" font-weight="700" font-family="system-ui,sans-serif">12</text>`,
+      `<path d="M28 54 V95 M28 72 H44 M28 95 H44" fill="none" stroke="${line}" stroke-width="1.4" opacity="0.65"/>`,
+      `<circle cx="48" cy="72" r="3.5" fill="#38bdf8"/>`,
+      `<text x="58" y="76" fill="${txt}" font-size="10.5" font-family="ui-monospace,monospace">/authenticity</text>`,
+      `<text x="189" y="76" text-anchor="middle" fill="${muted}" font-size="9.5" font-family="system-ui,sans-serif">7</text>`,
+      `<circle cx="48" cy="95" r="3.5" fill="#34d399"/>`,
+      `<text x="58" y="99" fill="${txt}" font-size="10.5" font-family="ui-monospace,monospace">/aura</text>`,
+      `<text x="189" y="99" text-anchor="middle" fill="${muted}" font-size="9.5" font-family="system-ui,sans-serif">5</text>`,
+      // Arrow 1 -> 2
+      `<path d="M222 62 H240 M236 57 L242 62 L236 67" fill="none" stroke="${line}" stroke-width="1.8" stroke-linecap="round"/>`,
+      // Step 2: OR vs AND Filter
+      `<rect x="246" y="12" width="182" height="100" rx="8" fill="${card}" stroke="${bd}"/>`,
+      `<text x="258" y="30" fill="#38bdf8" font-size="10" font-weight="700" font-family="system-ui,sans-serif">2. SUBTREE FILTER (OR / AND)</text>`,
+      `<rect x="258" y="42" width="74" height="22" rx="6" fill="rgba(56,189,248,0.18)" stroke="rgba(56,189,248,0.5)"/>`,
+      `<text x="295" y="57" text-anchor="middle" fill="#38bdf8" font-size="10" font-weight="700" font-family="system-ui,sans-serif">OR = Union</text>`,
+      `<rect x="340" y="42" width="76" height="22" rx="6" fill="rgba(167,139,250,0.18)" stroke="rgba(167,139,250,0.5)"/>`,
+      `<text x="378" y="57" text-anchor="middle" fill="#c4b5fd" font-size="10" font-weight="700" font-family="system-ui,sans-serif">AND = Both</text>`,
+      `<text x="258" y="82" fill="${muted}" font-size="10" font-family="system-ui,sans-serif">Clicking #theory matches ALL</text>`,
+      `<text x="258" y="96" fill="${muted}" font-size="10" font-family="system-ui,sans-serif">child sub-tags automatically.</text>`,
+      // Arrow 2 -> 3
+      `<path d="M432 62 H450 M446 57 L452 62 L446 67" fill="none" stroke="${line}" stroke-width="1.8" stroke-linecap="round"/>`,
+      // Step 3: Action
+      `<rect x="456" y="12" width="172" height="100" rx="8" fill="${card}" stroke="${bd}"/>`,
+      `<text x="468" y="30" fill="#34d399" font-size="10" font-weight="700" font-family="system-ui,sans-serif">3. OPEN OR MAP TO GRAPH</text>`,
+      `<rect x="468" y="42" width="148" height="22" rx="6" fill="rgba(124,58,237,0.28)" stroke="rgba(167,139,250,0.65)"/>`,
+      `<text x="542" y="57" text-anchor="middle" fill="#ede9fe" font-size="10" font-weight="700" font-family="system-ui,sans-serif">✨ Map Notes in Graph</text>`,
+      `<rect x="468" y="72" width="84" height="22" rx="6" fill="${bg}" stroke="${bd}"/>`,
+      `<text x="488" y="87" fill="${txt}" font-size="10" font-family="system-ui,sans-serif">Open</text>`,
+      `<rect x="515" y="76" width="30" height="14" rx="3" fill="rgba(245,158,11,0.2)" stroke="rgba(251,191,36,0.6)"/>`,
+      `<text x="530" y="86" text-anchor="middle" fill="#fbbf24" font-size="8" font-weight="700" font-family="system-ui,sans-serif">NOTE</text>`,
+      `<text x="560" y="87" fill="${muted}" font-size="9.5" font-family="system-ui,sans-serif">or Focus</text>`,
+      `</svg>`,
+    ].join("");
+  }
+
+  render() {
+    const { contentEl } = this;
+    contentEl.empty();
+    const headRow = renderTctModalHeader(this, "Nested Tag Tree Explorer", "Nested Tag Tree");
+
+    // Insert Purple ? Guide button directly beside the Aporia Atelier emblem in the header
+    const guideBtn = headRow.createEl("button", {
+      type: "button",
+      cls: `aa-guide-icon-btn${this.showHelp ? " is-active" : ""}`,
+      attr: { "aria-label": this.showHelp ? "Hide Nested Tag Tree Visual Guide" : "Show Nested Tag Tree Visual Guide & Workflow Tips" },
+    });
+    if (PipelineGuideUI && typeof PipelineGuideUI.mountGuideQuestionIcon === "function") {
+      PipelineGuideUI.mountGuideQuestionIcon(guideBtn, 14);
+    } else {
+      guideBtn.textContent = "?";
+    }
+    setObsTip(guideBtn, "Open Nested Tag Tree Explorer — 4-Tab Visual Guide");
+    guideBtn.addEventListener("click", () => {
+      if (PipelineGuideUI && typeof PipelineGuideUI.openStudioGuideModal === "function") {
+        PipelineGuideUI.openStudioGuideModal(this.app, "nested-tag-tree", {
+          sourceEl: guideBtn,
+        });
+        return;
+      }
+      this.showHelp = !this.showHelp;
+      this.render();
+    });
+    const aaMark = headRow.querySelector(".tct-aa-mark");
+    if (aaMark && aaMark.parentElement) aaMark.parentElement.insertBefore(guideBtn, aaMark);
+
+    // Compact plain-language purpose strip
+    const intro = contentEl.createDiv({ cls: "tct-tt-intro" });
+    intro.createSpan({
+      text: `Browse your "/" and "::" tag hierarchy across ${this.items.length} tagged items (${this.totalTagNodes} tags · ${this.nestedBranchCount} nested branch${this.nestedBranchCount === 1 ? "" : "es"}). Filter by tag branch and item type, drag the center divider, or pop notes out in a new window while keeping Constellation in view.`,
+    });
+
+    // Interactive Visual Help Drawer (toggled via Purple ? icon)
+    if (this.showHelp) {
+      const helpCard = contentEl.createDiv({ cls: "tct-tt-help-card" });
+      const helpHead = helpCard.createDiv({ cls: "tct-tt-help-head" });
+      helpHead.createEl("strong", { text: "How Nested Tag Tree Explorer Works" });
+      const hideBtn = helpHead.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "Got it" });
+      hideBtn.addEventListener("click", () => {
+        this.showHelp = false;
+        this.render();
+      });
+      const svgHost = helpCard.createDiv({ cls: "tct-tt-help-svg" });
+      appendSafeTctLogoSvg(svgHost, this.renderVisualHelpSVG(getTctUiTheme()));
+      const tips = helpCard.createDiv({ cls: "tct-tt-help-grid" });
+      const addTip = (badge, title, body) => {
+        const c = tips.createDiv({ cls: "tct-tt-help-item" });
+        c.createDiv({ cls: "tct-tt-help-kicker", text: badge });
+        c.createDiv({ cls: "tct-tt-help-title", text: title });
+        c.createDiv({ cls: "tct-tt-help-body", text: body });
+      };
+      addTip("TREE STRUCTURE", "Slash & Colon Taxonomies", "Tags like #theory/authenticity or #methods::phenomenology roll up into expandable parent branches with automatic subtree counts across Vault notes, #subcode chips, and Zotero Desk.");
+      addTip("INTERSECTION & TYPES", "OR/AND + Item Type Tracks", "Combine tag branches with OR or AND, then isolate Literature Notes, Visual Books, Triage & Synthesis reports, or General Notes on the Item Types track.");
+      addTip("DUAL-OPEN & GRAPH", "Tab, Pop-Out Window, or Graph", "Open any note in a tab, pop it into a separate window (⧉) so Constellation stays visible, copy the Markdown tag outline, or map the slice into Constellation.");
+    }
+
+    // Track 1: Constellation-style 3px Violet Edge-Accented HIERARCHY & MATCH Track
+    const trackWrap = contentEl.createDiv({ cls: "tct-tt-tracks" });
+    const hierTrack = trackWrap.createDiv({ cls: "aa-edge-track is-violet tct-tt-toolbar" });
+    const hierItems = hierTrack.createDiv({ cls: "aa-edge-track-items" });
+
+    const searchInp = hierItems.createEl("input", {
+      type: "search",
+      cls: "tct-search-input tct-tt-search",
+      attr: { placeholder: "Filter tags (e.g. theory/ or methods::)...", value: this.query },
+    });
+    searchInp.value = this.query;
+    searchInp.addEventListener("input", () => {
+      this.query = searchInp.value;
+      this.renderSplit(splitHost, typeTrackHost);
+    });
+
+    const scopeSeg = hierItems.createDiv({ cls: "tct-segmented tct-tt-seg" });
+    const btnAll = scopeSeg.createEl("button", { type: "button", cls: `tct-seg-btn${!this.nestedOnly ? " is-active" : ""}`, text: `All (${this.tree.length})` });
+    setObsTip(btnAll, "Show all root tags (both nested hierarchies and flat tags)");
+    btnAll.addEventListener("click", () => {
+      this.nestedOnly = false;
+      this.render();
+    });
+    const nestedRoots = this.tree.filter((n) => n.hasChildren).length;
+    const btnNested = scopeSeg.createEl("button", { type: "button", cls: `tct-seg-btn${this.nestedOnly ? " is-active" : ""}`, text: `Nested (${nestedRoots})` });
+    setObsTip(btnNested, "Show only hierarchical parent/child branches (/ or ::)");
+    btnNested.addEventListener("click", () => {
+      this.nestedOnly = true;
+      this.render();
+    });
+
+    const modeBtn = hierItems.createEl("button", {
+      type: "button",
+      cls: `tct-btn tct-btn-sm${this.mode === "AND" ? " is-active" : ""}`,
+      text: this.mode === "OR" ? "ANY (OR)" : "ALL (AND)",
+    });
+    setObsTip(modeBtn, "Toggle ANY (OR: items matching any selected tag branch) vs ALL (AND: items matching every selected tag branch)");
+    modeBtn.addEventListener("click", () => {
+      this.mode = this.mode === "OR" ? "AND" : "OR";
+      this.render();
+    });
+
+    if (this.nestedBranchCount > 0) {
+      const expBtn = hierItems.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "Expand" });
+      setObsTip(expBtn, "Expand all nested tag branches");
+      expBtn.addEventListener("click", () => {
+        this.collectExpandableIds(this.tree, this.expandedIds);
+        this.renderSplit(splitHost, typeTrackHost);
+      });
+      const colBtn = hierItems.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "Collapse" });
+      setObsTip(colBtn, "Collapse all nested tag branches to top-level roots");
+      colBtn.addEventListener("click", () => {
+        this.expandedIds.clear();
+        this.renderSplit(splitHost, typeTrackHost);
+      });
+    }
+
+    const copyOutlineBtn = hierItems.createEl("button", {
+      type: "button",
+      cls: "tct-btn tct-btn-sm",
+      text: "📋 Copy Outline",
+    });
+    setObsTip(copyOutlineBtn, "Copy the visible hierarchical tag tree with item counts as a Markdown bullet outline");
+    copyOutlineBtn.addEventListener("click", async () => {
+      const md = this.buildMarkdownOutline();
+      const doc = copyOutlineBtn.ownerDocument || this.hostDoc || null;
+      const ok =
+        PipelineGuideUI && typeof PipelineGuideUI.copyTextInHostWindow === "function"
+          ? await PipelineGuideUI.copyTextInHostWindow(copyOutlineBtn, md)
+          : await this.plugin.copyTextToClipboard(md, copyOutlineBtn);
+      const msg = ok ? "Copied tag hierarchy outline to clipboard." : "Clipboard unavailable in this context.";
+      if (PipelineGuideUI && typeof PipelineGuideUI.showWindowAwareNotice === "function") {
+        PipelineGuideUI.showWindowAwareNotice(doc, msg);
+      } else {
+        new Notice(msg);
+      }
+    });
+
+    if (this.selectedIds.size > 0) {
+      const clearBtn = hierItems.createEl("button", {
+        type: "button",
+        cls: "tct-btn tct-btn-sm",
+        text: `Clear (${this.selectedIds.size})`,
+      });
+      setObsTip(clearBtn, "Clear all active tag selections");
+      clearBtn.addEventListener("click", () => {
+        this.selectedIds.clear();
+        this.render();
+      });
+    }
+    hierTrack.createSpan({ cls: "aa-edge-track-kicker", text: "HIERARCHY & MATCH" });
+
+    // Track 2: Constellation-style 3px Cyan Edge-Accented ITEM TYPES Filter Track
+    const typeTrackHost = trackWrap.createDiv();
+
+    // Active Filter Breadcrumb Bar
+    if (this.selectedIds.size > 0 || this.typeFilter !== "all") {
+      const crumbBar = contentEl.createDiv({ cls: "tct-tt-crumbs" });
+      crumbBar.createSpan({ cls: "tct-tt-crumb-label", text: this.mode === "AND" ? "Filtering ALL:" : "Filtering ANY:" });
+      for (const id of this.selectedIds) {
+        const nd = this.findNodeById(this.tree, id);
+        const label = nd ? `#${nd.fullPath}` : `#${id}`;
+        const chip = crumbBar.createEl("button", { type: "button", cls: "tct-tt-crumb-chip" });
+        chip.createSpan({ text: label });
+        chip.createSpan({ cls: "tct-tt-crumb-x", text: "×" });
+        setObsTip(chip, `Click to remove ${label} filter`);
+        chip.addEventListener("click", () => {
+          this.selectedIds.delete(id);
+          this.render();
+        });
+      }
+      if (this.typeFilter !== "all") {
+        const typeNames = {
+          lit_note: "Literature Notes",
+          visual_book: "Visual Books",
+          triage_synthesis: "Triage & Synthesis",
+          general_note: "General Notes",
+        };
+        const tChip = crumbBar.createEl("button", { type: "button", cls: "tct-tt-crumb-chip is-type-crumb" });
+        tChip.createSpan({ text: `Type: ${typeNames[this.typeFilter] || this.typeFilter}` });
+        tChip.createSpan({ cls: "tct-tt-crumb-x", text: "×" });
+        setObsTip(tChip, "Click to reset Item Type filter to All");
+        tChip.addEventListener("click", () => {
+          this.typeFilter = "all";
+          this.render();
+        });
+      }
+    }
+
+    const splitHost = contentEl.createDiv();
+    this.renderSplit(splitHost, typeTrackHost);
+  }
+
+  buildMarkdownOutline() {
+    const q = this.query.trim();
+    let visibleTree = q ? TagTree.filterTagTree(this.tree, q) : this.tree;
+    if (this.nestedOnly) visibleTree = visibleTree.filter((n) => n.hasChildren);
+    const lines = [`# Tag Hierarchy Outline (${this.items.length} items · ${this.totalTagNodes} tags)`];
+    const walk = (nodes, depth) => {
+      for (const n of nodes || []) {
+        const indent = "  ".repeat(depth);
+        const detail = n.hasChildren && n.directCount !== n.subtreeCount
+          ? `${n.subtreeCount} total, ${n.directCount} direct`
+          : `${n.subtreeCount}`;
+        lines.push(`${indent}- \`#${n.fullPath}\` (${detail})`);
+        if (n.children && n.children.length) walk(n.children, depth + 1);
+      }
+    };
+    walk(visibleTree, 0);
+    return lines.join("\n");
+  }
+
+  renderTypeTrack(typeTrackHost, tagMatchedItems) {
+    if (!typeTrackHost) return;
+    typeTrackHost.empty();
+    const counts = {
+      all: tagMatchedItems.length,
+      lit_note: 0,
+      visual_book: 0,
+      triage_synthesis: 0,
+      general_note: 0,
+    };
+    for (const it of tagMatchedItems) {
+      const k = counts[it.itemType] !== undefined ? it.itemType : "general_note";
+      counts[k]++;
+    }
+    const track = typeTrackHost.createDiv({ cls: "aa-edge-track is-cyan tct-tt-type-track" });
+    const itemsWrap = track.createDiv({ cls: "aa-edge-track-items" });
+    const defs = [
+      { id: "all", label: `All (${counts.all})`, tip: "Show all tagged items matching the active branch filter" },
+      { id: "lit_note", label: `Literature Notes (${counts.lit_note})`, tip: "Show academic literature notes & Zotero-linked works" },
+      { id: "visual_book", label: `Visual Books (${counts.visual_book})`, tip: "Show Excalidraw Visual Book & panoramic mural canvases" },
+      { id: "triage_synthesis", label: `Triage & Synthesis (${counts.triage_synthesis})`, tip: "Show Taxonomy Triage & synthesis matrix notes" },
+      { id: "general_note", label: `General Notes (${counts.general_note})`, tip: "Show empirical transcripts, memos, and general vault Markdown notes" },
+    ];
+    for (const d of defs) {
+      const b = itemsWrap.createEl("button", {
+        type: "button",
+        cls: `tct-btn tct-btn-sm tct-tt-type-filter-btn is-tf-${d.id}${this.typeFilter === d.id ? " is-active" : ""}`,
+        text: d.label,
+      });
+      setObsTip(b, d.tip);
+      b.addEventListener("click", () => {
+        this.typeFilter = this.typeFilter === d.id && d.id !== "all" ? "all" : d.id;
+        this.render();
+      });
+    }
+    track.createSpan({ cls: "aa-edge-track-kicker", text: "ITEM TYPES" });
+  }
+
+  renderSplit(host, typeTrackHost = null) {
+    host.empty();
+    const split = host.createDiv({ cls: "tct-tt-split" });
+    const applySplitCols = () => {
+      const pct = Math.max(28, Math.min(70, Number(this.splitPct) || 46));
+      split.style.setProperty("--tct-tt-left-fr", `${pct}fr`);
+      split.style.setProperty("--tct-tt-right-fr", `${100 - pct}fr`);
+    };
+    applySplitCols();
+
+    const leftPane = split.createDiv({ cls: "tct-tt-pane tct-tt-tree-pane" });
+    const resizer = split.createDiv({
+      cls: "tct-tt-resizer",
+      attr: { role: "separator", "aria-orientation": "vertical", "aria-label": "Drag to resize Tag Hierarchy and Matching Items panes" },
+    });
+    setObsTip(resizer, "Drag left or right to resize panes (double-click to reset)");
+    resizer.addEventListener("dblclick", () => {
+      this.splitPct = 46;
+      applySplitCols();
+    });
+    resizer.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+      const doc = resizer.ownerDocument || document;
+      const win = doc.defaultView || (typeof window !== "undefined" ? window : null);
+      const rect = split.getBoundingClientRect();
+      if (!rect || rect.width < 200) return;
+      if (typeof this._cleanupSplitDrag === "function") this._cleanupSplitDrag();
+      resizer.classList.add("is-dragging");
+      const onMove = (me) => {
+        const rel = ((me.clientX - rect.left) / rect.width) * 100;
+        this.splitPct = Math.max(28, Math.min(70, Math.round(rel)));
+        applySplitCols();
+      };
+      const stopDrag = () => {
+        resizer.classList.remove("is-dragging");
+        doc.removeEventListener("mousemove", onMove);
+        doc.removeEventListener("mouseup", stopDrag);
+        doc.removeEventListener("pointerup", stopDrag);
+        doc.removeEventListener("pointercancel", stopDrag);
+        if (win) win.removeEventListener("blur", stopDrag);
+        this._cleanupSplitDrag = null;
+      };
+      this._cleanupSplitDrag = stopDrag;
+      doc.addEventListener("mousemove", onMove);
+      doc.addEventListener("mouseup", stopDrag);
+      doc.addEventListener("pointerup", stopDrag);
+      doc.addEventListener("pointercancel", stopDrag);
+      if (win) win.addEventListener("blur", stopDrag);
+    });
+    const rightPane = split.createDiv({ cls: "tct-tt-pane tct-tt-results-pane" });
+
+    const leftHead = leftPane.createDiv({ cls: "tct-tt-pane-head" });
+    leftHead.createEl("strong", { text: "Tag Hierarchy" });
+    leftHead.createSpan({ cls: "tct-tt-pane-meta", text: "Click arrow to expand · row to filter" });
+
+    const q = this.query.trim();
+    let visibleTree = q ? TagTree.filterTagTree(this.tree, q) : this.tree;
+    if (this.nestedOnly) {
+      visibleTree = visibleTree.filter((n) => n.hasChildren);
+    }
+
+    if (!visibleTree.length) {
+      const emptyBox = leftPane.createDiv({ cls: "tct-tt-empty" });
+      emptyBox.createDiv({
+        text: this.nestedOnly
+          ? "No nested tags using '/' or '::' were found yet."
+          : "No tags matched your filter.",
+      });
+      if (this.nestedOnly && this.tree.length > 0) {
+        const showAllBtn = emptyBox.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "Show All Flat Tags" });
+        showAllBtn.addEventListener("click", () => {
+          this.nestedOnly = false;
+          this.render();
+        });
+      }
+    } else {
+      const treeRoot = leftPane.createDiv({ cls: "tct-tt-tree" });
+      const depthColors = ["#818cf8", "#38bdf8", "#34d399", "#fbbf24", "#f472b6"];
+
+      const renderBranch = (container, nodes, depth) => {
+        for (const n of nodes) {
+          const branch = container.createDiv({ cls: `tct-tt-branch${depth > 0 ? " is-child-branch" : ""}` });
+          const isSel = this.selectedIds.has(n.id);
+          const hasKids = Boolean(n.hasChildren && Array.isArray(n.children) && n.children.length > 0);
+          const isExpanded = hasKids && (Boolean(n._autoExpand) || this.expandedIds.has(n.id));
+          const row = branch.createDiv({
+            cls: `tct-tt-node-row${isSel ? " is-selected" : ""}${hasKids ? " has-children" : ""}`,
+            attr: {
+              tabindex: "0",
+              role: "treeitem",
+              "aria-selected": isSel ? "true" : "false",
+              ...(hasKids ? { "aria-expanded": isExpanded ? "true" : "false" } : {}),
+            },
+          });
+
+          // Subtle proportional density fill bar behind the row
+          const pct = Math.max(4, Math.min(100, Math.round(((n.subtreeCount || 0) / Math.max(1, this.maxSubtreeCount)) * 100)));
+          const bar = row.createDiv({ cls: "tct-tt-density-bar" });
+          bar.style.width = `${pct}%`;
+
+          const leftSide = row.createDiv({ cls: "tct-tt-node-left" });
+          if (depth > 0) {
+            leftSide.createSpan({ cls: "tct-tt-branch-elbow", attr: { "aria-hidden": "true" } });
+          }
+          if (hasKids) {
+            const twirl = leftSide.createEl("button", {
+              type: "button",
+              cls: "tct-tt-twirl",
+              text: isExpanded ? "▾" : "▸",
+            });
+            twirl.setAttribute("aria-label", isExpanded ? `Collapse ${n.label}` : `Expand ${n.label}`);
+            twirl.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              if (this.expandedIds.has(n.id)) this.expandedIds.delete(n.id);
+              else this.expandedIds.add(n.id);
+              this.renderSplit(host, typeTrackHost);
+            });
+          } else {
+            leftSide.createSpan({ cls: "tct-tt-twirl-spacer" });
+          }
+
+          const dot = leftSide.createSpan({ cls: "tct-tt-depth-dot" });
+          dot.style.backgroundColor = depthColors[Math.min(depth, depthColors.length - 1)];
+
+          const prefix = depth === 0 ? "#" : "/";
+          leftSide.createSpan({ cls: "tct-tt-node-label", text: `${prefix}${n.label}` });
+          const countTip = hasKids
+            ? `#${n.fullPath} — ${n.directCount} direct · ${n.subtreeCount} total across ${n.children.length} child branch${n.children.length === 1 ? "" : "es"}`
+            : `#${n.fullPath} — ${n.subtreeCount} item${n.subtreeCount === 1 ? "" : "s"}`;
+          setObsTip(row, countTip);
+
+          const countWrap = row.createDiv({ cls: "tct-tt-count-wrap" });
+          if (hasKids && n.directCount > 0 && n.directCount !== n.subtreeCount) {
+            countWrap.createSpan({ cls: "tct-tt-direct-badge", text: `${n.directCount}/` });
+          }
+          countWrap.createSpan({ cls: "tct-pill tct-tt-count-pill", text: String(n.subtreeCount || 0) });
+
+          row.addEventListener("click", () => {
+            if (this.selectedIds.has(n.id)) this.selectedIds.delete(n.id);
+            else this.selectedIds.add(n.id);
+            this.render();
+          });
+          row.addEventListener("keydown", (ev) => {
+            const rows = Array.from(treeRoot.querySelectorAll(".tct-tt-node-row"));
+            const idx = rows.indexOf(row);
+            if (ev.key === "ArrowDown" && idx >= 0 && idx < rows.length - 1) {
+              ev.preventDefault();
+              rows[idx + 1].focus();
+            } else if (ev.key === "ArrowUp" && idx > 0) {
+              ev.preventDefault();
+              rows[idx - 1].focus();
+            } else if (ev.key === "ArrowRight" && hasKids && !isExpanded) {
+              ev.preventDefault();
+              this.expandedIds.add(n.id);
+              this.renderSplit(host, typeTrackHost);
+            } else if (ev.key === "ArrowLeft" && hasKids && isExpanded) {
+              ev.preventDefault();
+              this.expandedIds.delete(n.id);
+              this.renderSplit(host, typeTrackHost);
+            } else if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              if (this.selectedIds.has(n.id)) this.selectedIds.delete(n.id);
+              else this.selectedIds.add(n.id);
+              this.render();
+            }
+          });
+
+          if (hasKids && isExpanded) {
+            const kidsEl = branch.createDiv({ cls: "tct-tt-children" });
+            renderBranch(kidsEl, n.children, depth + 1);
+          }
+        }
+      };
+
+      renderBranch(treeRoot, visibleTree, 0);
+    }
+
+    const selArr = [...this.selectedIds];
+    const matchedKeyArr = selArr.length
+      ? TagTree.collectMatchingItemKeys(this.tree, selArr, { mode: this.mode })
+      : null;
+    const matchedKeys = matchedKeyArr ? new Set(matchedKeyArr) : new Set(this.items.map((it) => it.key));
+    const tagMatchedItems = this.items.filter((it) => matchedKeys.has(it.key));
+    this.renderTypeTrack(typeTrackHost, tagMatchedItems);
+    const matchedItems = this.typeFilter === "all"
+      ? tagMatchedItems
+      : tagMatchedItems.filter((it) => (it.itemType || "general_note") === this.typeFilter);
+
+    const headRow = rightPane.createDiv({ cls: "tct-tt-pane-head" });
+    headRow.createEl("strong", { text: `Matching Items (${matchedItems.length})` });
+    const noteFiles = matchedItems
+      .map((it) => (it.notePath ? this.app.vault.getAbstractFileByPath(it.notePath) : null))
+      .filter((f) => f instanceof TFile);
+    if (this.view && (selArr.length > 0 || this.typeFilter !== "all") && noteFiles.length > 0) {
+      const mapBtn = headRow.createEl("button", {
+        type: "button",
+        cls: "tct-btn tct-btn-sm is-primary",
+        text: `✨ Map ${noteFiles.length} in Graph`,
+      });
+      setObsTip(mapBtn, "Harvest these tag-matched vault notes directly into Taxonomy Constellation");
+      mapBtn.addEventListener("click", async () => {
+        const selLabels = selArr.map((id) => {
+          const nd = this.findNodeById(this.tree, id);
+          return "#" + (nd ? nd.fullPath : id);
+        });
+        const label = selLabels.length
+          ? `Tag Filter (${selLabels.join(this.mode === "AND" ? " + " : " | ")})`
+          : `Item Type (${this.typeFilter})`;
+        this.close();
+        await this.plugin.harvestFilesIntoView(noteFiles, label, this.view);
+      });
+    }
+
+    if (!matchedItems.length) {
+      const emptyRes = rightPane.createDiv({ cls: "tct-tt-empty" });
+      emptyRes.createDiv({
+        text: this.mode === "AND" && selArr.length > 1
+          ? "No single item contains ALL selected tag branches. Try switching to ANY (OR)."
+          : "No items match the current tag and item-type selection.",
+      });
+      return;
+    }
+
+    const typeBadgeSpec = {
+      lit_note: { label: "LIT NOTE", cls: "is-lit" },
+      visual_book: { label: "VISUAL BOOK", cls: "is-visual" },
+      triage_synthesis: { label: "TRIAGE", cls: "is-triage" },
+      general_note: { label: "NOTE", cls: "is-general" },
+    };
+
+    const listEl = rightPane.createDiv({ cls: "tct-tt-results-list" });
+    for (const it of matchedItems.slice(0, 60)) {
+      const tKey = typeBadgeSpec[it.itemType] ? it.itemType : "general_note";
+      const tSpec = typeBadgeSpec[tKey];
+      const card = listEl.createDiv({ cls: `tct-card tct-tt-item-card is-type-${tKey}` });
+      const topLine = card.createDiv({ cls: "tct-tt-item-top" });
+      topLine.createEl("strong", { cls: "tct-tt-item-title", text: it.title });
+      const metaRight = topLine.createDiv({ cls: "tct-tt-item-meta-right" });
+      metaRight.createSpan({ cls: `tct-tt-kind-badge ${tSpec.cls}`, text: tSpec.label });
+      if (it.year) metaRight.createSpan({ cls: "tct-tt-year-pill", text: String(it.year) });
+
+      const tagRow = card.createDiv({ cls: "tct-tt-item-tags" });
+      for (const t of it.tags.slice(0, 6)) {
+        const parsed = TagTree.parseTagPath(t);
+        const tid = (parsed.normalized || t).toLowerCase();
+        const tChip = tagRow.createEl("button", {
+          type: "button",
+          cls: `tct-tt-item-tag${this.selectedIds.has(tid) ? " is-selected" : ""}`,
+          text: `#${t}`,
+        });
+        setObsTip(tChip, `Click to filter tree by #${t}`);
+        tChip.addEventListener("click", () => {
+          if (this.selectedIds.has(tid)) this.selectedIds.delete(tid);
+          else this.selectedIds.add(tid);
+          this.render();
+        });
+      }
+      if (it.tags.length > 6) {
+        tagRow.createSpan({ cls: "tct-tt-more-tags", text: `+${it.tags.length - 6}` });
+      }
+
+      const acts = card.createDiv({ cls: "tct-card-actions tct-tt-card-acts" });
+      if (this.view && it.sourceId) {
+        const focBtn = acts.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm is-primary", text: "Focus Node" });
+        setObsTip(focBtn, "Center and highlight this paper inside the active Constellation graph");
+        focBtn.addEventListener("click", () => {
+          this.close();
+          this.view.focusSource(it.sourceId);
+        });
+      }
+      if (it.notePath) {
+        const openPair = acts.createDiv({ cls: "tct-tt-dual-open" });
+        const openBtn = openPair.createEl("button", {
+          type: "button",
+          cls: "tct-btn tct-btn-sm tct-tt-open-btn",
+          attr: { "aria-label": `Open note ${it.title || it.notePath} in a new tab` },
+        });
+        openBtn.createSpan({ cls: "tct-tt-type-pill is-note", text: "NOTE" });
+        openBtn.createSpan({ text: " Open" });
+        setObsTip(openBtn, `Open Markdown note in a new tab: ${it.notePath}`);
+        openBtn.addEventListener("click", async () => {
+          this.close();
+          await this.plugin.openVaultPath(it.notePath);
+        });
+
+        const popBtn = openPair.createEl("button", {
+          type: "button",
+          cls: "tct-btn tct-btn-sm tct-tt-popout-btn",
+          attr: { "aria-label": `Open ${it.notePath} in a new pop-out window` },
+        });
+        if (typeof setIcon === "function") setIcon(popBtn, "external-link");
+        else popBtn.textContent = "⧉";
+        setObsTip(popBtn, `Open in a new pop-out window (keeps Tag Tree & Constellation in view): ${it.notePath}`);
+        popBtn.addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          await this.plugin.openVaultPath(it.notePath, { newWindow: true });
+        });
+      } else if (it.zoteroKey) {
+        const zotBtn = acts.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm tct-tt-open-btn" });
+        zotBtn.createSpan({ cls: "tct-tt-type-pill is-zot", text: "ZOT" });
+        zotBtn.createSpan({ text: "Open" });
+        setObsTip(zotBtn, `Reveal Zotero item ${it.zoteroKey} in Zotero Desk`);
+        zotBtn.addEventListener("click", () => {
+          this.close();
+          const zd = this.app.plugins?.plugins?.["taxonomy-zotero-sync"];
+          if (zd && typeof zd.openCommandCenter === "function") zd.openCommandCenter("sync");
+        });
+      }
+    }
+    if (matchedItems.length > 60) {
+      listEl.createDiv({
+        cls: "setting-item-description tct-tt-trunc-note",
+        text: `Showing first 60 of ${matchedItems.length} matching items — select deeper tag branches to narrow further.`,
+      });
+    }
+  }
+}
+
 // ── Interactive Frosted-Glass ConstellationView (Obsidian ItemView) ─────────
 
 class ConstellationView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
+    this.app = this.app || (plugin && plugin.app);
     this.state = {
       corpus: null,
       offlineGraph: null,
@@ -1029,6 +2320,14 @@ class ConstellationView extends ItemView {
     this._onKeyDown = null;
     this._onKeyUp = null;
     this._onBlur = null;
+    this._boundUvWin = null;
+    this._drawRafId = 0;
+    this._drawRafWin = null;
+    this._drawRafIsTimeout = false;
+    this._hoverRafId = 0;
+    this._hoverRafWin = null;
+    this._hoverRafIsTimeout = false;
+    this._milestoneSvgTimer = null;
     this._resizeObserver = null;
   }
 
@@ -1039,6 +2338,29 @@ class ConstellationView extends ItemView {
   async onOpen() {
     this.buildShell();
     this.bindKeyboardUV();
+    const regEv = typeof this.registerEvent === "function"
+      ? this.registerEvent.bind(this)
+      : (this.plugin && typeof this.plugin.registerEvent === "function" ? this.plugin.registerEvent.bind(this.plugin) : null);
+    if (regEv && this.app && this.app.workspace && typeof this.app.workspace.on === "function") {
+      regEv(
+        this.app.workspace.on("css-change", () => {
+          const theme = getTctUiTheme(this.contentEl && this.contentEl.ownerDocument);
+          const lh = this.contentEl && typeof this.contentEl.querySelector === "function" ? this.contentEl.querySelector(".tct-logo-graphic") : null;
+          if (lh) {
+            lh.empty();
+            appendSafeTctLogoSvg(lh, renderConstellationLogoBentoSVG(theme));
+          }
+          const ab = this.contentEl && typeof this.contentEl.querySelector === "function" ? this.contentEl.querySelector(".tct-atlas-bento") : null;
+          if (ab && typeof Core.renderConstellationBentoBannerSVG === "function") {
+            ab.empty();
+            appendSafeTctLogoSvg(ab, Core.renderConstellationBentoBannerSVG({ theme }));
+          }
+          if (typeof this.drawCanvas === "function") this.drawCanvas();
+        })
+      );
+      regEv(this.app.workspace.on("window-open", () => this.rebindHostWindowObservers()));
+      regEv(this.app.workspace.on("layout-change", () => this.rebindHostWindowObservers()));
+    }
     const tpt = this.app?.plugins?.plugins?.["taxonomy-pdf-triage"];
     if (tpt && typeof tpt.onCommandCenterChange === "function") {
       this._unsubCommandCenter = tpt.onCommandCenterChange(() => {
@@ -1050,8 +2372,22 @@ class ConstellationView extends ItemView {
       });
     }
     if (!this.state.corpus) {
-      // Load 60-second in-memory demo automatically on virgin open so first-time users see an active constellation immediately
-      this.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: false });
+      let autoLoadedVault = false;
+      if (this.app && this.app.metadataCache && typeof this.plugin.findCodedVaultMarkdownFiles === "function") {
+        try {
+          const codedFiles = await this.plugin.findCodedVaultMarkdownFiles();
+          if (codedFiles.length > 0) {
+            await this.plugin.harvestFilesIntoView(codedFiles, "Vault Corpus", this, { notice: false, silentIfEmpty: true });
+            autoLoadedVault = Boolean(this.state.corpus && Array.isArray(this.state.corpus.sources) && this.state.corpus.sources.length > 0);
+          }
+        } catch (_) {
+          autoLoadedVault = false;
+        }
+      }
+      if (!autoLoadedVault) {
+        // Load 60-second in-memory demo automatically on virgin open so first-time users see an active constellation immediately
+        this.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: false });
+      }
     } else {
       this.renderAll();
     }
@@ -1062,15 +2398,24 @@ class ConstellationView extends ItemView {
       this._unsubCommandCenter();
       this._unsubCommandCenter = null;
     }
-    const win = this.containerEl?.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
-    if (win) {
-      if (this._onKeyDown) win.removeEventListener("keydown", this._onKeyDown);
-      if (this._onKeyUp) win.removeEventListener("keyup", this._onKeyUp);
-      if (this._onBlur) win.removeEventListener("blur", this._onBlur);
-    }
+    this.unbindKeyboardUV();
+    this.cancelScheduledDrawCanvas();
+    this.cancelHoverRaf();
     if (this._resizeObserver) {
       try { this._resizeObserver.disconnect(); } catch (_) {}
       this._resizeObserver = null;
+    }
+    if (this._timelineTimer) {
+      clearInterval(this._timelineTimer);
+      this._timelineTimer = null;
+    }
+    if (this.state && this.state.healthClickTimer) {
+      clearTimeout(this.state.healthClickTimer);
+      this.state.healthClickTimer = null;
+    }
+    if (this._milestoneSvgTimer) {
+      clearTimeout(this._milestoneSvgTimer);
+      this._milestoneSvgTimer = null;
     }
   }
 
@@ -1078,9 +2423,24 @@ class ConstellationView extends ItemView {
     return Boolean(this.state.uvPinned || this.state.shiftHeld);
   }
 
+  unbindKeyboardUV() {
+    const win = this._boundUvWin;
+    if (win && typeof win.removeEventListener === "function") {
+      if (this._onKeyDown) win.removeEventListener("keydown", this._onKeyDown);
+      if (this._onKeyUp) win.removeEventListener("keyup", this._onKeyUp);
+      if (this._onBlur) win.removeEventListener("blur", this._onBlur);
+    }
+    this._boundUvWin = null;
+    this._onKeyDown = null;
+    this._onKeyUp = null;
+    this._onBlur = null;
+  }
+
   bindKeyboardUV() {
     const win = this.containerEl?.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
     if (!win || typeof win.addEventListener !== "function") return;
+    if (this._boundUvWin === win && this._onKeyDown) return;
+    this.unbindKeyboardUV();
     this._onKeyDown = (ev) => {
       if (ev.key === "Shift" && !this.state.shiftHeld) {
         this.state.shiftHeld = true;
@@ -1105,42 +2465,154 @@ class ConstellationView extends ItemView {
     win.addEventListener("keydown", this._onKeyDown);
     win.addEventListener("keyup", this._onKeyUp);
     win.addEventListener("blur", this._onBlur);
+    this._boundUvWin = win;
+  }
+
+  bindStageResizeObserver() {
+    if (this._resizeObserver) {
+      try { this._resizeObserver.disconnect(); } catch (_) {}
+      this._resizeObserver = null;
+    }
+    if (!this.stageEl) return;
+    const hostWin = this.stageEl.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
+    const RO =
+      (hostWin && typeof hostWin.ResizeObserver === "function" ? hostWin.ResizeObserver : null) ||
+      (typeof ResizeObserver === "function" ? ResizeObserver : null);
+    if (RO) {
+      this._resizeObserver = new RO(() => this.drawCanvas());
+      this._resizeObserver.observe(this.stageEl);
+    }
+  }
+
+  rebindHostWindowObservers() {
+    const curWin = this.containerEl?.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
+    if (!curWin || curWin === this._boundUvWin) return;
+    this.bindKeyboardUV();
+    this.bindStageResizeObserver();
+    this.scheduleDrawCanvas();
   }
 
   buildShell() {
     const root = this.contentEl;
     root.empty();
     root.addClass("tct-view-root");
+    if (PipelineGuideUI && typeof PipelineGuideUI.recordWorkspaceNavState === "function") {
+      PipelineGuideUI.recordWorkspaceNavState(this, this.state.mode || "objective");
+    }
 
-    // 0. Suite-Unified Brand + Action Header (matches Researcher Suite Command Center exact swap position)
+    // 0. Unified Header (76x46 Bento + L3 SYNTHESIS micro-pill under Bento + ALL-CAPS Violet Title + [<-][->] | [Suite Button Bar] beneath title)
     const brandBar = root.createDiv({ cls: "tct-brand-bar" });
-    const brandTop = brandBar.createDiv({ cls: "tct-brand-top" });
-    const brandLeft = brandTop.createDiv({ cls: "tct-brand-left" });
-    const logoHost = brandLeft.createDiv({ cls: "tct-logo-graphic" });
-    appendSafeTctLogoSvg(logoHost, renderConstellationLogoBentoSVG(getTctUiTheme()));
-    brandLeft.createEl("h2", { cls: "tct-brand-title", text: "Taxonomy Constellation" });
-    this.brandPill = brandLeft.createSpan({ cls: "tct-brand-pill", text: "Loading corpus…" });
-    const brandRight = brandTop.createDiv({ cls: "tct-brand-right" });
-    brandRight.createSpan({ cls: "tct-brand-sub", text: "Cross-Corpus Epistemic Synthesis" });
+    const uhead = PipelineGuideUI.renderUnifiedHeader(brandBar, this.app, {
+      variant: "workspace",
+      extraClass: "tct-brand-top",
+      logoClass: "tct-logo-graphic",
+      titleClass: "tct-brand-title",
+      rightClass: "tct-brand-right",
+      dockClass: "tct-suite-dock",
+      tone: "constellation",
+      stageId: "l3",
+      selfTarget: "taxonomy-constellation",
+      bentoSvg: renderConstellationLogoBentoSVG(getTctUiTheme()),
+      title: "Taxonomy Constellation",
+      navView: this,
+      navOpts: {
+        getCurrentState: () => this.state.mode || "objective",
+        onRestoreState: (m) => this.setMode(m),
+      },
+    });
+    this._navBackBtn = uhead.backBtn;
+    this._navFwdBtn = uhead.fwdBtn;
+    const brandRight = uhead.rightEl;
+    this.brandPill = brandRight.createSpan({ cls: "tct-brand-pill", text: "Loading corpus…" });
+    if (PipelineGuideUI && typeof PipelineGuideUI.appendBetaBadge === "function") {
+      PipelineGuideUI.appendBetaBadge(brandRight, this.app, {
+        sourcePluginId: "taxonomy-constellation",
+        sourcePluginName: "Taxonomy Constellation",
+      });
+    }
+    if (PipelineGuideUI && typeof PipelineGuideUI.appendSuiteDoctorButton === "function") {
+      PipelineGuideUI.appendSuiteDoctorButton(brandRight, this.app, {
+        compact: true,
+        sourcePluginId: "taxonomy-constellation",
+        sourcePluginName: "Taxonomy Constellation",
+      });
+    }
+    const quickGuideBtn = brandRight.createEl("button", { type: "button", cls: "aa-guide-icon-btn is-compact" });
+    quickGuideBtn.setAttribute("aria-label", "How to Read Your Constellation & 60-Second Interactive Demo");
+    if (PipelineGuideUI && typeof PipelineGuideUI.mountGuideQuestionIcon === "function") {
+      PipelineGuideUI.mountGuideQuestionIcon(quickGuideBtn, 13);
+    } else {
+      quickGuideBtn.textContent = "?";
+    }
+    setObsTip(quickGuideBtn, "How to Read Your Constellation & 60-Second Interactive Demo");
+    quickGuideBtn.addEventListener("click", () => {
+      openTctModal(new HowToReadConstellationModal(this.app, this.plugin, () => {
+        this.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
+      }), quickGuideBtn);
+    });
+    appendTctAporiaAtelierMark(brandRight, "Taxonomy Constellation", { iconOnly: true });
 
-    // Row 1: Primary Suite Bar — 🎛️ Command Center sits first left-aligned to swap in-place with Command Center's 🌌 Constellation button
-    const actionBar = brandBar.createDiv({ cls: "tct-header" });
-    const leftGrp = actionBar.createDiv({ cls: "tct-header-group" });
-
-    const ccBtn = leftGrp.createEl("button", { cls: "tct-btn tct-btn-cc-swap", text: "🎛️ Command Center" });
-    setObsTip(ccBtn, "Switch directly to Researcher Suite Command Center (cursor-aligned with Constellation button)");
-    ccBtn.addEventListener("click", () => {
-      this.plugin.openCommandCenter("objectives");
+    const moreBtn = brandRight.createEl("button", { type: "button", cls: "tct-header-more-btn aa-ws-nav-btn" });
+    moreBtn.setAttribute("aria-label", "More options");
+    if (typeof setIcon === "function") setIcon(moreBtn, "more-vertical"); else moreBtn.textContent = "⋮";
+    setObsTip(moreBtn, "More options (view & pane actions)");
+    moreBtn.addEventListener("click", (ev) => {
+      const extraItems = [
+        {
+          title: "Toggle Constellation Atlas Overview Banner",
+          icon: "info",
+          onClick: () => {
+            if (this.atlasBannerEl) this.atlasBannerEl.classList.toggle("is-collapsed");
+          },
+        },
+        {
+          title: "Open Nested Tag Tree Explorer",
+          icon: "git-branch",
+          onClick: () => openTctModal(new NestedTagTreeModal(this.app, this.plugin, this), moreBtn),
+        },
+      ];
+      if (PipelineGuideUI && typeof PipelineGuideUI.openWorkspaceMoreMenu === "function") {
+        PipelineGuideUI.openWorkspaceMoreMenu(this.app, this, ev, {
+          Menu: typeof Menu === "function" ? Menu : undefined,
+          anchorEl: moreBtn,
+          sourcePluginId: "taxonomy-constellation",
+          sourcePluginName: "Taxonomy Constellation",
+          items: extraItems,
+        });
+        return;
+      }
+      if (typeof Menu !== "function") return;
+      const menu = new Menu();
+      if (typeof menu.addItem === "function") {
+        for (const xi of extraItems) {
+          menu.addItem((it) => it.setTitle(xi.title).setIcon(xi.icon).onClick(xi.onClick));
+        }
+      }
+      if (typeof this.onPaneMenu === "function") this.onPaneMenu(menu, "more-options");
+      if (PipelineGuideUI && typeof PipelineGuideUI.showTrackedWorkspaceMenu === "function") {
+        PipelineGuideUI.showTrackedWorkspaceMenu(this.app, menu, moreBtn, ev, { useEventPosition: true });
+      } else {
+        menu.showAtMouseEvent(ev);
+      }
     });
 
-    this.scopeBtn = leftGrp.createEl("button", { cls: "tct-btn", text: "📂 Scope" });
+    // Row 1: Consolidated Single-Flow Primary Toolbar
+    const actionBar = brandBar.createDiv({ cls: "tct-header" });
+
+    this.scopeBtn = actionBar.createEl("button", { cls: "tct-btn tct-scope-btn", text: "📂 Scope" });
     setObsTip(this.scopeBtn, "Choose corpus scope (Folder, Multi-Select, Triage Report, Zotero Collection, Whole Vault, or Demo)");
     this.scopeBtn.addEventListener("click", () => {
-      new ScopePickerModal(this.app, this.plugin, (choice) => this.plugin.loadScopeIntoView(choice, this)).open();
+      openTctModal(new ScopePickerModal(this.app, this.plugin, (choice) => this.plugin.loadScopeIntoView(choice, this)), this.scopeBtn);
     });
 
-    const seg = leftGrp.createDiv({ cls: "tct-segmented" });
-    this.btnObj = seg.createEl("button", { cls: "tct-seg-btn is-active", text: "🎯 Objective-Guided" });
+    this.demoQuickBtn = actionBar.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm tct-demo-quick-btn", text: "🧪 Demo" });
+    setObsTip(this.demoQuickBtn, "Load 60-second in-memory 8-paper Starter Demo (zero files written to vault)");
+    this.demoQuickBtn.addEventListener("click", () => {
+      this.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
+    });
+
+    const seg = actionBar.createDiv({ cls: "tct-segmented" });
+    this.btnObj = seg.createEl("button", { cls: "tct-seg-btn is-active", text: "🎯 Objective" });
     setObsTip(this.btnObj, "Track A: Align corpus against active Research Objectives & Analytical Lenses");
     this.btnEpo = seg.createEl("button", { cls: "tct-seg-btn", text: "🔭 Epoché" });
     setObsTip(this.btnEpo, "Track B: Bracket all objectives to surface blind spots, uncited contradictions, and Swanson A-B-C bridges");
@@ -1148,63 +2620,58 @@ class ConstellationView extends ItemView {
     this.btnObj.addEventListener("click", () => this.setMode("objective"));
     this.btnEpo.addEventListener("click", () => this.setMode("epoche"));
 
-    this.uvBtn = leftGrp.createEl("button", { cls: "tct-btn", text: "🌌 UV Blacklight" });
-    setObsTip(this.uvBtn, "Hold Shift or toggle to fade routine citations and illuminate only uncited invisible lines");
+    this.uvBtn = actionBar.createEl("button", { cls: "tct-btn", text: "🌌 UV" });
+    setObsTip(this.uvBtn, "UV Blacklight (Hold Shift or toggle to fade routine citations and illuminate uncited invisible lines)");
     this.uvBtn.addEventListener("click", () => {
       this.state.uvPinned = !this.state.uvPinned;
       this.updateUvUi();
       this.drawCanvas();
     });
 
-    const rightGrp = actionBar.createDiv({ cls: "tct-header-group" });
-    const diceBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "🎲 Dice" });
+    actionBar.createSpan({ cls: "tct-tb-sep" });
+
+    const diceBtn = actionBar.createEl("button", { cls: "tct-btn", text: "🎲 Dice" });
     setObsTip(diceBtn, "Serendipity Dice: pick 2 unlinked papers from opposite clusters for a Forced Collision research prompt");
     diceBtn.addEventListener("click", () => this.triggerSerendipityDice());
 
-    const rev2Btn = rightGrp.createEl("button", { cls: "tct-btn", text: "🦉 Reviewer #2" });
-    setObsTip(rev2Btn, "Deterministic 6-metric Devil's Advocate methodological stress test (+ optional hostile referee AI)");
+    const rev2Btn = actionBar.createEl("button", { cls: "tct-btn", text: "🦉 Reviewer #2" });
+    setObsTip(rev2Btn, "Devil's Advocate (Reviewer #2) — Deterministic 6-metric methodological stress test (+ optional hostile referee AI)");
     rev2Btn.addEventListener("click", () => this.openReviewer2Drawer());
 
-    const aiBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "✨ AI Synthesis" });
+    const snowBtn = actionBar.createEl("button", { cls: "tct-btn", text: "❄️ Snowball" });
+    setObsTip(snowBtn, "Open Citation Snowballing (opt-in OpenAlex + offline Missing Pillar preview & PRISMA TARCiS log)");
+    snowBtn.addEventListener("click", () => {
+      openTctModal(new SnowballModal(this.app, this.plugin, this, this.contentEl && this.contentEl.ownerDocument), snowBtn);
+    });
+
+    const tagTreeBtn = actionBar.createEl("button", { cls: "tct-btn", text: "🌳 Tag Tree" });
+    setObsTip(tagTreeBtn, "Open Nested Tag Tree Explorer (hierarchical / and :: tags across Vault notes, #subcode chips & Zotero Desk)");
+    tagTreeBtn.addEventListener("click", () => {
+      openTctModal(new NestedTagTreeModal(this.app, this.plugin, this), tagTreeBtn);
+    });
+
+    const aiBtn = actionBar.createEl("button", { cls: "tct-btn", text: "✨ AI" });
     setObsTip(aiBtn, "Optional BYOK / Local Ollama synthesis for the active track (requires explicit confirmation)");
     aiBtn.addEventListener("click", () => this.triggerOptionalAiSynthesis());
 
-    const presetsBtn = rightGrp.createEl("button", { cls: "tct-btn", text: "📚 Presets" });
+    const presetsBtn = actionBar.createEl("button", { cls: "tct-btn", text: "📚 Presets" });
     setObsTip(presetsBtn, "Browse 5 Curated Discipline Methodology Presets (Psychology, Phenomenology, Legal/Policy, CS/HCI, Biomedical)");
     presetsBtn.addEventListener("click", () => {
       this.plugin.openDisciplinePresetsModal(() => {
         this.state.activeProfiles = this.plugin.resolveActiveProfiles();
         this.renderAll();
-      });
+      }, presetsBtn);
     });
 
-    const sparkleBtn = rightGrp.createEl("button", { cls: "tct-btn tct-btn-sm", text: "✨" });
+    const sparkleBtn = actionBar.createEl("button", { cls: "tct-btn tct-btn-sm", text: "✨" });
     setObsTip(sparkleBtn, "Constellation Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)");
     sparkleBtn.addEventListener("click", () => {
       this.plugin.recordSparkleClick(actionBar);
     });
 
-    this.healthBadge = rightGrp.createSpan({ cls: "tct-health-badge", text: "✅ Healthy" });
-    setObsTip(this.healthBadge, "Corpus provenance health (triple-click for Reviewer #2 shortcut)");
-    this.healthBadge.addEventListener("click", () => {
-      this.state.healthClickCount++;
-      if (this.state.healthClickTimer) clearTimeout(this.state.healthClickTimer);
-      this.state.healthClickTimer = setTimeout(() => { this.state.healthClickCount = 0; }, 650);
-      if (this.state.healthClickCount >= 3) {
-        this.state.healthClickCount = 0;
-        this.openReviewer2Drawer();
-      }
-    });
-
-    const expBtn = rightGrp.createEl("button", { cls: "tct-btn is-primary", text: "📤 Export" });
-    setObsTip(expBtn, "Export Panoramic Mural (.excalidraw.md/.svg/.pdf), .base/.csv Matrix, Markdown Report, or Standalone HTML Brief");
-    expBtn.addEventListener("click", () => {
-      if (!this.state.corpus) return;
-      new ExportConstellationModal(this.app, this.plugin, this.state).open();
-    });
-
-    // 1. Bespoke Suite Bento Page Banner (matching Command Center Bento headers with colored vertical bar)
-    const banner = root.createDiv({ cls: "tct-page-banner" });
+    // 1. Bespoke Suite Bento Page Banner (collapsed by default to maximize graph canvas; toggle via ⋮ pane menu)
+    const banner = root.createDiv({ cls: "tct-page-banner is-collapsed" });
+    this.atlasBannerEl = banner;
     const svgBox = banner.createDiv({ cls: "tct-page-banner-graphic" });
     const doc = getDoc(root);
     const isLightTheme = Boolean(doc && doc.body && doc.body.classList.contains("theme-light") && !doc.body.classList.contains("theme-dark"));
@@ -1228,36 +2695,72 @@ class ConstellationView extends ItemView {
       cls: "tct-page-banner-desc",
       text: "Explore Louvain clusters, uncited Swanson A-B-C structural bridges, Gap→Finding links, Dialectical Friction, and Reviewer #2 audits — 100% offline.",
     });
-    const bannerActions = banner.createDiv({ cls: "tct-page-banner-actions" });
-    const helpBtn = bannerActions.createEl("button", { cls: "tct-btn tct-btn-sm tct-guide-btn", text: "? Visual Guide" });
-    setObsTip(helpBtn, "How to Read Your Constellation & 60-Second Interactive Demo");
-    helpBtn.addEventListener("click", () => {
-      new HowToReadConstellationModal(this.app, this.plugin, () => {
-        this.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
-      }).open();
-    });
+
+    // 1a. 1-Click Starter Demo -> Vault Corpus Switch Banner
+    this.demoSwitchBannerEl = root.createDiv({ cls: "tct-demo-switch-banner is-hidden" });
 
     // 1b. Milestone Constellation Shimmer Banner (Swanson A-B-C First Discovery)
     this.milestoneBannerEl = root.createDiv({ cls: "tct-milestone-banner is-hidden" });
 
-    // 2. Visually Differentiated Filter Rail (Clusters Micro-Bar + Color Slots Micro-Bar + Year/Search)
+    // 2. Consolidated Filter Rail (Row 1: Clusters + compact status pill + purple Export icon; Row 2: Slots + Year/Search)
     const sub = root.createDiv({ cls: "tct-subbar" });
 
-    const clusterSection = sub.createDiv({ cls: "tct-filter-section is-clusters" });
-    clusterSection.createSpan({ cls: "tct-filter-kicker", text: "CLUSTERS" });
+    const clusterRow = sub.createDiv({ cls: "tct-subbar-cluster-row" });
+    const clusterSection = clusterRow.createDiv({ cls: "tct-filter-section is-clusters" });
     this.clusterChipsEl = clusterSection.createDiv({ cls: "tct-slot-chips" });
+    clusterSection.createSpan({ cls: "tct-filter-kicker", text: "CLUSTERS" });
 
-    const slotRow = sub.createDiv({ cls: "tct-subbar-slot-row" });
-    const slotSection = slotRow.createDiv({ cls: "tct-filter-section is-slots" });
-    slotSection.createSpan({ cls: "tct-filter-kicker", text: "SLOTS" });
+    const rightTail = clusterRow.createDiv({ cls: "tct-header-tail" });
+    this.healthBadge = rightTail.createSpan({ cls: "tct-health-badge is-compact", text: "✅ Healthy" });
+    setObsTip(this.healthBadge, "Corpus provenance health (triple-click for Reviewer #2 shortcut)");
+    this.healthBadge.addEventListener("click", () => {
+      this.state.healthClickCount++;
+      if (this.state.healthClickTimer) {
+        clearTimeout(this.state.healthClickTimer);
+        this.state.healthClickTimer = null;
+      }
+      this.state.healthClickTimer = setTimeout(() => {
+        this.state.healthClickCount = 0;
+        this.state.healthClickTimer = null;
+      }, 650);
+      if (this.state.healthClickCount >= 3) {
+        this.state.healthClickCount = 0;
+        if (this.state.healthClickTimer) {
+          clearTimeout(this.state.healthClickTimer);
+          this.state.healthClickTimer = null;
+        }
+        this.openReviewer2Drawer();
+      }
+    });
+
+    const expBtn = rightTail.createEl("button", { type: "button", cls: "tct-btn tct-export-icon-btn" });
+    expBtn.setAttribute("aria-label", "Export Panoramic Mural (.excalidraw.md/.svg/.pdf), .base/.csv Matrix, Markdown Report, or Standalone HTML Brief");
+    if (typeof setIcon === "function") setIcon(expBtn, "upload");
+    else expBtn.textContent = "📤";
+    setObsTip(expBtn, "Export — Panoramic Mural (.excalidraw.md/.svg/.pdf), .base/.csv Matrix, Markdown Report, or Standalone HTML Brief");
+    expBtn.addEventListener("click", () => {
+      if (!this.state.corpus) return;
+      openTctModal(new ExportConstellationModal(this.app, this.plugin, this.state), expBtn);
+    });
+
+    const slotSection = sub.createDiv({ cls: "tct-filter-section is-slots" });
     this.slotChipsEl = slotSection.createDiv({ cls: "tct-slot-chips" });
+    slotSection.createSpan({ cls: "tct-filter-kicker", text: "SLOTS" });
 
-    const controlsRight = slotRow.createDiv({ cls: "tct-header-group tct-filter-right" });
+    const controlsRight = sub.createDiv({ cls: "tct-header-group tct-filter-right" });
     const scrubWrap = controlsRight.createDiv({ cls: "tct-scrubber-wrap" });
+    this.playTimelineBtn = scrubWrap.createEl("button", {
+      type: "button",
+      cls: "tct-btn tct-btn-sm tct-timeline-play-btn",
+      text: "▶",
+    });
+    setObsTip(this.playTimelineBtn, "Play/Pause Paradigm-Shift Timeline across publication years");
+    this.playTimelineBtn.addEventListener("click", () => this.toggleTimelinePlayback());
     this.yearLabelEl = scrubWrap.createSpan({ text: "Year: All" });
     this.yearInput = scrubWrap.createEl("input", { type: "range", cls: "tct-scrubber-input" });
     setObsTip(this.yearInput, "Scrub publication year ceiling to watch knowledge gaps and paradigm drift evolve");
     this.yearInput.addEventListener("input", () => {
+      this.stopTimelinePlayback();
       this.state.yearMax = Number(this.yearInput.value);
       this.yearLabelEl.textContent = `≤ ${this.state.yearMax}`;
       this.drawCanvas();
@@ -1279,6 +2782,7 @@ class ConstellationView extends ItemView {
     const canvasPane = body.createDiv({ cls: "tct-canvas-pane" });
     this.stageEl = canvasPane.createDiv({ cls: "tct-canvas-stage" });
     this.canvasEl = this.stageEl.createEl("canvas", { cls: "tct-canvas" });
+    this.emptyStateEl = this.stageEl.createDiv({ cls: "tct-empty-state-card is-hidden" });
     this.uvBannerEl = this.stageEl.createDiv({
       cls: "tct-uv-banner is-hidden",
       text: "🌌 UV Blacklight Active: Illuminating Uncited Invisible Lines Only",
@@ -1294,16 +2798,13 @@ class ConstellationView extends ItemView {
     setObsTip(zFit, "Reset zoom and pan");
     zIn.addEventListener("click", () => { this.state.zoom = Math.min(3.5, this.state.zoom * 1.2); this.drawCanvas(); });
     zOut.addEventListener("click", () => { this.state.zoom = Math.max(0.35, this.state.zoom / 1.2); this.drawCanvas(); });
-    zFit.addEventListener("click", () => { this.state.zoom = 1; this.state.panX = 0; this.state.panY = 0; this.drawCanvas(); });
+    zFit.addEventListener("click", () => this.fitToView());
 
     this.legendBarEl = canvasPane.createDiv({ cls: "tct-legend-bar" });
     this.drawerEl = body.createDiv({ cls: "tct-drawer" });
 
     this.bindCanvasPointerEvents();
-    if (typeof ResizeObserver !== "undefined" && this.stageEl) {
-      this._resizeObserver = new ResizeObserver(() => this.drawCanvas());
-      this._resizeObserver.observe(this.stageEl);
-    }
+    this.bindStageResizeObserver();
   }
 
   triggerMilestoneBannerShimmer(aphorismText) {
@@ -1319,7 +2820,9 @@ class ConstellationView extends ItemView {
       }
       this.milestoneBannerEl.appendChild(svg);
       if (typeof setTimeout === "function") {
-        setTimeout(() => {
+        if (this._milestoneSvgTimer) clearTimeout(this._milestoneSvgTimer);
+        this._milestoneSvgTimer = setTimeout(() => {
+          this._milestoneSvgTimer = null;
           try { if (typeof svg.remove === "function") svg.remove(); } catch (_) {}
         }, 2250);
       }
@@ -1346,6 +2849,11 @@ class ConstellationView extends ItemView {
     this.state.reviewer2Ai = null;
     this.state.selectedEdgeId = null;
     this.state.selectedSourceId = null;
+    this.state.selectedGhostId = null;
+    this.state.stanceFilter = "all";
+    this.state.snowballResult = null;
+    this.state.showSnowballGhosts = false;
+    this.stopTimelinePlayback();
     this.state.serendipityRoll = null;
     this.state.serendipityVisited = [];
     this.state.slotFilter = "";
@@ -1365,14 +2873,12 @@ class ConstellationView extends ItemView {
 
     this.state.layout = Core.computeConstellationLayout(corpus, this.state.offlineGraph, { width: 920, height: 580 });
     const bundleIsDemo = Boolean(isDemo || corpus?.isDemo);
-    if (!bundleIsDemo || !this.plugin._lastConstellationBundle || this.plugin._lastConstellationBundle.isDemo) {
-      this.plugin._lastConstellationBundle = {
-        corpus,
-        offlineGraph: this.state.offlineGraph,
-        isDemo: bundleIsDemo,
-        updatedAt: new Date().toISOString(),
-      };
-    }
+    this.plugin._lastConstellationBundle = {
+      corpus,
+      offlineGraph: this.state.offlineGraph,
+      isDemo: bundleIsDemo,
+      updatedAt: new Date().toISOString(),
+    };
     this.renderAll();
     if (!bundleIsDemo) {
       try {
@@ -1393,11 +2899,26 @@ class ConstellationView extends ItemView {
   }
 
   setMode(mode) {
-    this.state.mode = mode === "epoche" ? "epoche" : "objective";
+    const nextMode = mode === "epoche" ? "epoche" : "objective";
+    this.state.mode = nextMode;
+    if (PipelineGuideUI && typeof PipelineGuideUI.recordWorkspaceNavState === "function") {
+      PipelineGuideUI.recordWorkspaceNavState(this, nextMode, (m) => this.setMode(m));
+    }
     this.btnObj?.classList?.toggle("is-active", this.state.mode === "objective");
     this.btnEpo?.classList?.toggle("is-active", this.state.mode === "epoche");
+    this.updateBrandPill();
     this.drawCanvas();
     this.renderDrawer();
+  }
+
+  updateBrandPill() {
+    const c = this.state.corpus;
+    const g = this.state.offlineGraph;
+    if (!this.brandPill || !c || !g) return;
+    const clusters = Array.isArray(g.communities) ? g.communities.length : 0;
+    const modeTag = this.state.mode === "epoche" ? "Track B: Epoché" : "Track A";
+    const demoTag = c.isDemo ? " · Starter Demo" : "";
+    this.brandPill.textContent = `${c.sources.length} source${c.sources.length === 1 ? "" : "s"} · ${c.atoms.length} atom${c.atoms.length === 1 ? "" : "s"} · ${clusters} cluster${clusters === 1 ? "" : "s"} · ${modeTag}${demoTag}`;
   }
 
   updateUvUi() {
@@ -1411,13 +2932,19 @@ class ConstellationView extends ItemView {
     const g = this.state.offlineGraph;
     if (!c || !g) return;
 
-    if (this.scopeBtn) this.scopeBtn.textContent = `📂 ${c.scopeLabel || "Corpus"}`;
-    if (this.brandPill) {
-      const clusters = Array.isArray(g.communities) ? g.communities.length : 0;
-      const modeTag = this.state.mode === "epoche" ? "Epoché" : "Track A";
-      const demoTag = c.isDemo ? " · Starter Demo" : "";
-      this.brandPill.textContent = `${c.sources.length} source${c.sources.length === 1 ? "" : "s"} · ${c.atoms.length} atom${c.atoms.length === 1 ? "" : "s"} · ${clusters} cluster${clusters === 1 ? "" : "s"} · ${modeTag}${demoTag}`;
+    if (this.scopeBtn) {
+      const fullScope = c.scopeLabel || "Corpus";
+      const isDemo = Boolean(c.isDemo) || /starter demo/i.test(fullScope);
+      const compactScope = isDemo
+        ? "Demo"
+        : (fullScope.replace(/\s*\([^)]*\)\s*$/g, "").trim() || fullScope);
+      this.scopeBtn.textContent = `📂 ${compactScope}`;
+      setObsTip(this.scopeBtn, `Active Scope: ${fullScope} — Click to switch corpus scope`);
+      this.demoQuickBtn?.classList?.toggle("is-active", isDemo);
     }
+    this.renderDemoSwitchBanner();
+    this.renderEmptyStateOverlay();
+    this.updateBrandPill();
     if (this.healthBadge) {
       const r2 = g.reviewer2;
       this.healthBadge.textContent =
@@ -1474,7 +3001,7 @@ class ConstellationView extends ItemView {
 
     const allChip = this.clusterChipsEl.createEl("button", {
       cls: `tct-chip tct-chip-master${isAllOn ? " is-active" : isAllOff ? " is-blank-off" : ""}`,
-      text: isAllOff ? "All Clusters ○" : "All Clusters",
+      text: isAllOff ? "All ○" : "All",
     });
     setObsTip(
       allChip,
@@ -1488,7 +3015,7 @@ class ConstellationView extends ItemView {
       this.drawCanvas();
     });
 
-    const maxInline = 6;
+    const maxInline = 4;
     const visibleComms = this.state.clustersExpanded ? comms : comms.slice(0, maxInline);
     visibleComms.forEach((comm, idx) => {
       const cnt = (comm.memberSourceIds || comm.memberIds || []).length;
@@ -1497,7 +3024,9 @@ class ConstellationView extends ItemView {
         cls: `tct-chip${sel !== null && isOn ? " is-active" : !isOn ? " is-off" : ""}`,
       });
       appendSwatchDot(chip, palette[idx % palette.length]);
-      chip.createSpan({ text: `${String(comm.label || comm.clusterId).slice(0, 34)} (${cnt})` });
+      const rawLbl = String(comm.label || comm.clusterId);
+      const shortLbl = rawLbl.length > 20 ? `${rawLbl.slice(0, 19)}…` : rawLbl;
+      chip.createSpan({ text: `${shortLbl} (${cnt})` });
       setObsTip(chip, `Click to toggle cluster "${comm.label}" (${cnt} paper${cnt === 1 ? "" : "s"})`);
       chip.addEventListener("click", () => {
         if (this.state.selectedClusters === null) {
@@ -1539,7 +3068,7 @@ class ConstellationView extends ItemView {
 
     const allChip = this.slotChipsEl.createEl("button", {
       cls: `tct-chip tct-chip-master${isAllOn ? " is-active" : isAllOff ? " is-blank-off" : ""}`,
-      text: isAllOff ? "All Slots ○" : "All Slots",
+      text: isAllOff ? "All ○" : "All",
     });
     setObsTip(
       allChip,
@@ -1559,11 +3088,11 @@ class ConstellationView extends ItemView {
       const cnt = (this.state.corpus.atoms || []).filter((a) => String(a.slotNum) === numStr).length;
       const isOn = sel === null ? true : sel.has(numStr);
       const chip = this.slotChipsEl.createEl("button", {
-        cls: `tct-chip${sel !== null && isOn ? " is-active" : !isOn ? " is-off" : ""}`,
+        cls: `tct-chip tct-slot-pill${sel !== null && isOn ? " is-active" : !isOn ? " is-off" : ""}${cnt === 0 ? " is-zero" : ""}`,
       });
       appendSwatchDot(chip, sl.hex);
-      chip.createSpan({ text: `${sl.name} (${cnt})` });
-      setObsTip(chip, `Click to toggle Slot ${sl.num}: ${sl.label}`);
+      chip.createSpan({ text: String(cnt) });
+      setObsTip(chip, `Slot ${sl.num} · ${sl.name}: ${sl.label} (${cnt}) — Click to toggle`);
       chip.addEventListener("click", () => {
         if (this.state.selectedSlots === null) {
           this.state.selectedSlots = new Set([numStr]);
@@ -1604,13 +3133,93 @@ class ConstellationView extends ItemView {
 
   // ── Canvas Transform, Multi-Ring Drawing & Pointer Hit-Testing ────────────
 
+  fitToView() {
+    this.state.zoom = 1;
+    this.state.panX = 0;
+    this.state.panY = 0;
+    this.drawCanvas();
+  }
+
+  renderDemoSwitchBanner() {
+    const el = this.demoSwitchBannerEl;
+    if (!el) return;
+    const c = this.state.corpus;
+    const isDemo = Boolean(c && (c.isDemo || /starter demo/i.test(String(c.scopeLabel || ""))));
+    if (!isDemo) {
+      el.classList.add("is-hidden");
+      el.empty();
+      return;
+    }
+    el.empty();
+    el.classList.remove("is-hidden");
+    const labelSpan = el.createSpan({ text: "🧪 Viewing 8-Paper Starter Demo (in-memory)" });
+    const acts = el.createDiv({ cls: "tct-header-group" });
+    const vaultBtn = acts.createEl("button", {
+      type: "button",
+      cls: "tct-btn tct-btn-sm is-primary",
+      text: "📂 Switch to Vault Corpus",
+    });
+    vaultBtn.addEventListener("click", async () => {
+      await this.plugin.loadScopeIntoView({ kind: "whole-vault" }, this);
+    });
+    const pickBtn = acts.createEl("button", {
+      type: "button",
+      cls: "tct-btn tct-btn-sm",
+      text: "Choose Scope…",
+    });
+    pickBtn.addEventListener("click", () => {
+      openTctModal(new ScopePickerModal(this.app, this.plugin, (choice) => this.plugin.loadScopeIntoView(choice, this)), pickBtn);
+    });
+    if (typeof this.plugin.findCodedVaultMarkdownFiles === "function") {
+      Promise.resolve(this.plugin.findCodedVaultMarkdownFiles())
+        .then((coded) => {
+          if (!Array.isArray(coded) || !coded.length) return;
+          const n = coded.length;
+          labelSpan.textContent = `🧪 Viewing 8-Paper Starter Demo — Switch to Vault Corpus (${n} paper${n === 1 ? "" : "s"})`;
+          vaultBtn.textContent = `📂 Switch to Vault Corpus (${n} paper${n === 1 ? "" : "s"})`;
+        })
+        .catch(() => {});
+    }
+  }
+
+  renderEmptyStateOverlay() {
+    const el = this.emptyStateEl;
+    if (!el) return;
+    const c = this.state.corpus;
+    const sourcesCount = Array.isArray(c && c.sources) ? c.sources.length : 0;
+    const atomsCount = Array.isArray(c && c.atoms) ? c.atoms.length : 0;
+    if (!c || (sourcesCount > 0 && atomsCount > 0)) {
+      el.classList.add("is-hidden");
+      el.empty();
+      return;
+    }
+    const scopeName = String(c.scopeLabel || "Selected Scope").trim() || "Selected Scope";
+    el.empty();
+    el.classList.remove("is-hidden");
+    el.createEl("h4", { text: `0 coded passages found in '${scopeName}'` });
+    el.createEl("p", {
+      text: "Highlight passages or add #subcodes with Taxonomy Note-Taker (L1), Qualitative Studio (L1.5), or Taxonomy Triage (L2), or switch to another corpus scope.",
+    });
+    const acts = el.createDiv({ cls: "tct-empty-state-actions" });
+    const switchBtn = acts.createEl("button", { type: "button", cls: "tct-btn is-primary", text: "📂 Switch Scope" });
+    switchBtn.addEventListener("click", () => {
+      openTctModal(new ScopePickerModal(this.app, this.plugin, (choice) => this.plugin.loadScopeIntoView(choice, this)), switchBtn);
+    });
+    const demoBtn = acts.createEl("button", { type: "button", cls: "tct-btn", text: "🧪 Load Starter Demo" });
+    demoBtn.addEventListener("click", () => {
+      this.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
+    });
+  }
+
   getCanvasMetrics() {
     const el = this.canvasEl;
     const rect = el && typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : { width: 920, height: 580 };
     const cssW = Math.max(300, Math.round(rect.width || 920));
     const cssH = Math.max(240, Math.round(rect.height || 580));
     const layout = this.state.layout || { width: 920, height: 580, nodes: [], clusters: [] };
-    const fitScale = Math.min(cssW / layout.width, cssH / layout.height) * 0.96;
+    const padX = 56;
+    const availW = Math.max(160, cssW - padX * 2);
+    const fitScale = Math.min(availW / layout.width, (cssH * 0.96) / layout.height);
     const scale = fitScale * this.state.zoom;
     const offX = cssW / 2 - (layout.width / 2) * scale + this.state.panX;
     const offY = cssH / 2 - (layout.height / 2) * scale + this.state.panY;
@@ -1625,11 +3234,128 @@ class ConstellationView extends ItemView {
     return [(sx - m.offX) / m.scale, (sy - m.offY) / m.scale];
   }
 
+  stopTimelinePlayback() {
+    if (this._timelineTimer) {
+      clearInterval(this._timelineTimer);
+      this._timelineTimer = null;
+    }
+    if (this.playTimelineBtn) {
+      this.playTimelineBtn.textContent = "▶";
+      this.playTimelineBtn.classList?.remove("is-playing");
+    }
+  }
+
+  toggleTimelinePlayback() {
+    if (this._timelineTimer) {
+      this.stopTimelinePlayback();
+      return;
+    }
+    const bounds = Array.isArray(this.state.yearBounds) ? this.state.yearBounds : [2020, 2026];
+    const minY = bounds[0];
+    const maxY = bounds[1];
+    if (minY >= maxY) return;
+    if (!Number.isFinite(this.state.yearMax) || this.state.yearMax >= maxY) {
+      this.state.yearMax = minY;
+    }
+    if (this.yearInput) this.yearInput.value = String(this.state.yearMax);
+    if (this.yearLabelEl) this.yearLabelEl.textContent = `≤ ${this.state.yearMax}`;
+    this.drawCanvas();
+    if (this.playTimelineBtn) {
+      this.playTimelineBtn.textContent = "⏸";
+      this.playTimelineBtn.classList?.add("is-playing");
+    }
+    this._timelineTimer = setInterval(() => {
+      if (this.state.yearMax >= maxY) {
+        this.stopTimelinePlayback();
+        return;
+      }
+      this.state.yearMax += 1;
+      if (this.yearInput) this.yearInput.value = String(this.state.yearMax);
+      if (this.yearLabelEl) this.yearLabelEl.textContent = `≤ ${this.state.yearMax}`;
+      this.drawCanvas();
+    }, 650);
+  }
+
   getVisibleEdges() {
     const g = this.state.offlineGraph;
     if (!g) return [];
     const mode = this.state.mode;
-    return (g.discoveryEdges || []).filter((e) => !Array.isArray(e.tracks) || e.tracks.includes(mode));
+    const sf = this.state.stanceFilter || "all";
+    return (g.discoveryEdges || []).filter((e) => {
+      if (Array.isArray(e.tracks) && !e.tracks.includes(mode)) return false;
+      if (sf !== "all" && Core.classifyEdgeStance(e).stance !== sf) return false;
+      return true;
+    });
+  }
+
+  cancelScheduledDrawCanvas() {
+    if (!this._drawRafId) return;
+    const id = this._drawRafId;
+    const win = this._drawRafWin;
+    const isTo = this._drawRafIsTimeout;
+    this._drawRafId = 0;
+    this._drawRafWin = null;
+    this._drawRafIsTimeout = false;
+    try {
+      if (isTo) {
+        if (win && typeof win.clearTimeout === "function") win.clearTimeout(id);
+        else if (typeof clearTimeout === "function") clearTimeout(id);
+      } else if (win && typeof win.cancelAnimationFrame === "function") {
+        win.cancelAnimationFrame(id);
+      } else if (typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(id);
+      }
+    } catch (_) {}
+  }
+
+  cancelHoverRaf() {
+    if (!this._hoverRafId) return;
+    const id = this._hoverRafId;
+    const win = this._hoverRafWin;
+    const isTo = this._hoverRafIsTimeout;
+    this._hoverRafId = 0;
+    this._hoverRafWin = null;
+    this._hoverRafIsTimeout = false;
+    try {
+      if (isTo) {
+        if (win && typeof win.clearTimeout === "function") win.clearTimeout(id);
+        else if (typeof clearTimeout === "function") clearTimeout(id);
+      } else if (win && typeof win.cancelAnimationFrame === "function") {
+        win.cancelAnimationFrame(id);
+      } else if (typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(id);
+      }
+    } catch (_) {}
+  }
+
+  scheduleDrawCanvas() {
+    if (this._drawRafId) return;
+    const win = this.canvasEl?.ownerDocument?.defaultView || this.containerEl?.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
+    this._drawRafWin = win;
+    if (win && typeof win.requestAnimationFrame === "function") {
+      this._drawRafIsTimeout = false;
+      this._drawRafId = win.requestAnimationFrame(() => {
+        this._drawRafId = 0;
+        this._drawRafWin = null;
+        this.drawCanvas();
+      });
+    } else if (typeof requestAnimationFrame === "function") {
+      this._drawRafIsTimeout = false;
+      this._drawRafId = requestAnimationFrame(() => {
+        this._drawRafId = 0;
+        this._drawRafWin = null;
+        this.drawCanvas();
+      });
+    } else {
+      this._drawRafIsTimeout = true;
+      const st = win && typeof win.setTimeout === "function" ? win.setTimeout.bind(win) : setTimeout;
+      this._drawRafId = st(() => {
+        this._drawRafId = 0;
+        this._drawRafWin = null;
+        this._drawRafIsTimeout = false;
+        this.drawCanvas();
+      }, 16);
+    }
   }
 
   drawCanvas() {
@@ -1639,9 +3365,17 @@ class ConstellationView extends ItemView {
     if (!ctx) return;
 
     const m = this.getCanvasMetrics();
-    const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
-    canvas.width = Math.round(m.cssW * dpr);
-    canvas.height = Math.round(m.cssH * dpr);
+    const hostWin = canvas.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
+    const dpr = (hostWin && hostWin.devicePixelRatio) || (typeof window !== "undefined" && window.devicePixelRatio) || 1;
+    const targetW = Math.round(m.cssW * dpr);
+    const targetH = Math.round(m.cssH * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    } else if (typeof ctx.clearRect === "function") {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, targetW, targetH);
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const doc = getDoc(canvas);
@@ -1721,7 +3455,10 @@ class ConstellationView extends ItemView {
       ctx.fillStyle = mutedText;
       ctx.font = "600 11px Inter, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(c.label.slice(0, 38), sx, sy - Math.max(36, c.radius * m.scale) - 6);
+      const clusterHeading = c.label.slice(0, 38);
+      const halfHeadingW = (ctx.measureText(clusterHeading).width || 0) / 2;
+      const clampedHeadingX = Math.max(halfHeadingW + 10, Math.min(m.cssW - halfHeadingW - 10, sx));
+      ctx.fillText(clusterHeading, clampedHeadingX, sy - Math.max(36, c.radius * m.scale) - 6);
       ctx.restore();
     }
 
@@ -1739,7 +3476,7 @@ class ConstellationView extends ItemView {
 
       const [x1, y1] = this.worldToScreen(nA.x, nA.y, m);
       const [x2, y2] = this.worldToScreen(nB.x, nB.y, m);
-      const curveLift = e.kind === "swanson-abc" ? -34 : e.kind === "gap-resolved" || e.kind === "gap-partial" ? 26 : e.kind === "contradicts" || e.kind === "friction" ? -20 : 8;
+      const curveLift = e.kind === "manual-link" ? -42 : e.kind === "swanson-abc" ? -34 : e.kind === "gap-resolved" || e.kind === "gap-partial" ? 26 : e.kind === "contradicts" || e.kind === "friction" ? -20 : 8;
       const cx = (x1 + x2) / 2;
       const cy = (y1 + y2) / 2 + curveLift * m.scale;
 
@@ -1760,7 +3497,7 @@ class ConstellationView extends ItemView {
       }
       ctx.lineWidth = (selected ? gram.width + 1.6 : gram.width) * Math.max(0.8, Math.min(1.4, m.scale));
       ctx.setLineDash(gram.dash || []);
-      if ((uv && e.isInvisible) || e.kind === "swanson-abc" || selected) {
+      if ((uv && e.isInvisible) || e.kind === "swanson-abc" || e.kind === "manual-link" || selected) {
         ctx.shadowColor = gram.color;
         ctx.shadowBlur = uv ? 12 : 7;
       }
@@ -1770,7 +3507,7 @@ class ConstellationView extends ItemView {
       ctx.stroke();
       ctx.restore();
 
-      if ((uv && e.isInvisible) || selected || e.kind === "swanson-abc") {
+      if ((uv && e.isInvisible) || selected || e.kind === "swanson-abc" || e.kind === "manual-link") {
         const mx = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
         const my = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
         const pillLabel = e.pivotB ? String(e.pivotB).slice(0, 22) : gram.badge;
@@ -1851,7 +3588,40 @@ class ConstellationView extends ItemView {
       }
     }
 
-    // 3. Multi-Ring Taxonomy Paper Nodes
+    // 3. Multi-Ring Taxonomy Paper Nodes (with screen-space label de-collision)
+    const placedLabels = [];
+    const labelPrioritySet = new Map();
+    for (const ln of layout.nodes) {
+      const ls = srcById.get(ln.sourceId);
+      const prio =
+        (this.state.selectedSourceId === ln.sourceId ? 10000 : 0) +
+        (ln.isMaverick ? 2000 : 0) +
+        (ln.isBroker ? 1000 : 0) +
+        ((ls && ls.totalAtoms) || 0);
+      labelPrioritySet.set(ln.sourceId, prio);
+    }
+    const labelAllowed = new Set();
+    const sortedForLabels = layout.nodes
+      .slice()
+      .sort((a, b) => (labelPrioritySet.get(b.sourceId) || 0) - (labelPrioritySet.get(a.sourceId) || 0));
+    ctx.save();
+    ctx.font = "600 11.5px Inter, sans-serif";
+    for (const ln of sortedForLabels) {
+      const ls = srcById.get(ln.sourceId);
+      if (!ls) continue;
+      const [lx, ly] = this.worldToScreen(ln.x, ln.y, m);
+      const lrIn = ln.rIn * Math.max(0.75, Math.min(1.35, m.scale));
+      const tw = ctx.measureText(String(ln.label || "")).width;
+      const rect = [lx - tw / 2 - 4, ly + lrIn + 12, lx + tw / 2 + 4, ly + lrIn + 28];
+      const alwaysShow = this.state.selectedSourceId === ln.sourceId || this.state.hoveredSourceId === ln.sourceId;
+      const collides = placedLabels.some((r) => !(rect[2] < r[0] || rect[0] > r[2] || rect[3] < r[1] || rect[1] > r[3]));
+      if (alwaysShow || !collides) {
+        labelAllowed.add(ln.sourceId);
+        placedLabels.push(rect);
+      }
+    }
+    ctx.restore();
+
     for (const n of layout.nodes) {
       const s = srcById.get(n.sourceId);
       if (!s) continue;
@@ -1918,18 +3688,18 @@ class ConstellationView extends ItemView {
       for (const sl of nonZeroSlots) {
         const share = (s.slotCounts[sl.num] || 0) / tot;
         const sweep = Math.max(0.06, share * Math.PI * 2 - gapRad);
+        if (!isDark && isNearWhiteSlotHex(sl.hex)) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, rRing, startAng, startAng + sweep);
+          ctx.strokeStyle = "#64748b";
+          ctx.lineWidth = 6.6;
+          ctx.stroke();
+        }
         ctx.beginPath();
         ctx.arc(sx, sy, rRing, startAng, startAng + sweep);
         ctx.strokeStyle = sl.hex;
         ctx.lineWidth = 5;
         ctx.stroke();
-        if (!isDark && sl.hex === "#FFFFFF") {
-          ctx.beginPath();
-          ctx.arc(sx, sy, rRing + 2.5, startAng, startAng + sweep);
-          ctx.strokeStyle = "#64748B";
-          ctx.lineWidth = 0.75;
-          ctx.stroke();
-        }
         startAng += share * Math.PI * 2;
       }
 
@@ -1950,12 +3720,63 @@ class ConstellationView extends ItemView {
       const glyph = n.isBroker ? "★" : s.methodProfile?.isMetaOrReview ? "⚖" : String(s.totalAtoms || 0);
       ctx.fillText(glyph, sx, sy);
 
-      // Node Author (Year) Label
-      ctx.fillStyle = fgText;
-      ctx.font = "600 11.5px Inter, sans-serif";
-      ctx.textBaseline = "top";
-      ctx.fillText(n.label, sx, sy + rIn + 14);
+      // Node Author (Year) Label (skip secondary colliding labels at tight zoom/width)
+      if (labelAllowed.has(n.sourceId)) {
+        ctx.fillStyle = fgText;
+        ctx.font = "600 11.5px Inter, sans-serif";
+        ctx.textBaseline = "top";
+        ctx.fillText(n.label, sx, sy + rIn + 14);
+      }
       ctx.restore();
+    }
+
+    // 4. Optional Missing Pillar Snowball Ghost Nodes (dashed cyan outer ring)
+    this._ghostHitTargets = [];
+    if (this.state.showSnowballGhosts && this.state.snowballResult && Array.isArray(this.state.snowballResult.candidates)) {
+      const ghosts = this.state.snowballResult.candidates.slice(0, 8);
+      const cxWorld = layout.width / 2;
+      const cyWorld = layout.height / 2;
+      ghosts.forEach((gh, idx) => {
+        const ang = -Math.PI / 2 + (idx / Math.max(1, ghosts.length)) * Math.PI * 2;
+        const radW = Math.min(layout.width, layout.height) * 0.44;
+        const gxW = cxWorld + Math.cos(ang) * radW;
+        const gyW = cyWorld + Math.sin(ang) * (radW * 0.78);
+        const [gx, gy] = this.worldToScreen(gxW, gyW, m);
+        this._ghostHitTargets.push({ ghost: gh, sx: gx, sy: gy, r: 16 });
+        ctx.save();
+        ctx.strokeStyle = "#22d3ee";
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1.2;
+        ctx.globalAlpha = 0.65;
+        for (const sid of (gh.linkedSeedIds || []).slice(0, 2)) {
+          const sn = nodeById.get(sid);
+          if (!sn) continue;
+          const [sx2, sy2] = this.worldToScreen(sn.x, sn.y, m);
+          ctx.beginPath();
+          ctx.moveTo(gx, gy);
+          ctx.lineTo(sx2, sy2);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1.0;
+        ctx.beginPath();
+        ctx.arc(gx, gy, 13, 0, Math.PI * 2);
+        ctx.fillStyle = isDark ? "rgba(34, 211, 238, 0.14)" : "rgba(6, 182, 212, 0.1)";
+        ctx.fill();
+        ctx.strokeStyle = this.state.selectedGhostId === gh.id ? "#ffffff" : "#22d3ee";
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = isDark ? "#67e8f9" : "#0e7490";
+        ctx.font = "700 9.5px Inter, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(gh.pillarScore), gx, gy);
+        ctx.font = "600 10px Inter, sans-serif";
+        ctx.textBaseline = "top";
+        const gLbl = `${String(gh.authors || "").split(/[&,]/)[0].trim().slice(0, 14)} (${gh.year || "?"})`;
+        ctx.fillText(gLbl, gx, gy + 16);
+        ctx.restore();
+      });
     }
     void offlineGraph;
   }
@@ -1968,7 +3789,16 @@ class ConstellationView extends ItemView {
     const layout = this.state.layout;
     if (!layout) return null;
 
-    // 1. Check Paper Nodes first
+    // 1. Check Ghost Nodes first when shown
+    if (this.state.showSnowballGhosts && Array.isArray(this._ghostHitTargets)) {
+      for (const gt of this._ghostHitTargets) {
+        if (Math.hypot(sx - gt.sx, sy - gt.sy) <= gt.r + 4) {
+          return { kind: "ghost", ghost: gt.ghost };
+        }
+      }
+    }
+
+    // 2. Check Paper Nodes next
     for (let i = layout.nodes.length - 1; i >= 0; i--) {
       const n = layout.nodes[i];
       const [nx, ny] = this.worldToScreen(n.x, n.y, m);
@@ -1989,7 +3819,7 @@ class ConstellationView extends ItemView {
       if (!nA || !nB) continue;
       const [x1, y1] = this.worldToScreen(nA.x, nA.y, m);
       const [x2, y2] = this.worldToScreen(nB.x, nB.y, m);
-      const curveLift = e.kind === "swanson-abc" ? -34 : e.kind === "gap-resolved" || e.kind === "gap-partial" ? 26 : e.kind === "contradicts" || e.kind === "friction" ? -20 : 8;
+      const curveLift = e.kind === "manual-link" ? -42 : e.kind === "swanson-abc" ? -34 : e.kind === "gap-resolved" || e.kind === "gap-partial" ? 26 : e.kind === "contradicts" || e.kind === "friction" ? -20 : 8;
       const cx = (x1 + x2) / 2;
       const cy = (y1 + y2) / 2 + curveLift * m.scale;
 
@@ -2011,10 +3841,17 @@ class ConstellationView extends ItemView {
   bindCanvasPointerEvents() {
     const c = this.canvasEl;
     if (!c || typeof c.addEventListener !== "function") return;
+    c.style.touchAction = "none";
     let moved = false;
+    let activePointerId = null;
 
-    c.addEventListener("mousedown", (ev) => {
+    c.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== undefined && ev.button !== 0 && ev.pointerType === "mouse") return;
       moved = false;
+      activePointerId = ev.pointerId;
+      if (activePointerId !== undefined && typeof c.setPointerCapture === "function") {
+        try { c.setPointerCapture(activePointerId); } catch (_) {}
+      }
       const hit = this.hitTestCanvas(ev.clientX, ev.clientY);
       this.state.dragStart = { x: ev.clientX, y: ev.clientY, panX: this.state.panX, panY: this.state.panY };
       if (hit && hit.kind === "node") {
@@ -2026,7 +3863,7 @@ class ConstellationView extends ItemView {
       }
     });
 
-    c.addEventListener("mousemove", (ev) => {
+    c.addEventListener("pointermove", (ev) => {
       if (this.state.dragNodeId && this.state.layout) {
         const m = this.getCanvasMetrics();
         const rect = c.getBoundingClientRect();
@@ -2036,7 +3873,7 @@ class ConstellationView extends ItemView {
           node.x = wx;
           node.y = wy;
           moved = true;
-          this.drawCanvas();
+          this.scheduleDrawCanvas();
         }
       } else if (this.state.isPanning && this.state.dragStart) {
         const dx = ev.clientX - this.state.dragStart.x;
@@ -2044,28 +3881,68 @@ class ConstellationView extends ItemView {
         if (Math.hypot(dx, dy) > 3) moved = true;
         this.state.panX = this.state.dragStart.panX + dx;
         this.state.panY = this.state.dragStart.panY + dy;
-        this.drawCanvas();
+        this.scheduleDrawCanvas();
       } else {
-        const hit = this.hitTestCanvas(ev.clientX, ev.clientY);
-        if (this.canvasStatusEl) {
-          this.canvasStatusEl.textContent = hit
-            ? hit.kind === "node"
-              ? `Paper: ${hit.node.label} (click to inspect coded passages)`
-              : `Edge: ${hit.edge.title} (click for Dual-Quote Provenance)`
-            : "Click any glowing edge or paper ring · Hold Shift for UV Blacklight";
+        this._pendingHoverEv = { x: ev.clientX, y: ev.clientY };
+        if (!this._hoverRafId) {
+          const hoverWin = this.canvasEl?.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
+          const runHover = () => {
+            this._hoverRafId = 0;
+            this._hoverRafWin = null;
+            this._hoverRafIsTimeout = false;
+            const pt = this._pendingHoverEv;
+            if (!pt || !this.canvasEl?.isConnected) return;
+            const hit = this.hitTestCanvas(pt.x, pt.y);
+            if (this.canvasStatusEl) {
+              const nextTxt = hit
+                ? hit.kind === "node"
+                  ? `Paper: ${hit.node.label} (click to inspect coded passages)`
+                  : hit.kind === "ghost"
+                  ? `Citation Snowball Candidate: ${hit.ghost.title || hit.ghost.label || "Discovered paper"} (click to inspect)`
+                  : `Edge: ${hit.edge?.title || "Discovery Edge"} (click for Dual-Quote Provenance)`
+                : "Click any glowing edge or paper ring · Hold Shift for UV Blacklight";
+              if (this._lastCanvasStatusTxt !== nextTxt) {
+                this._lastCanvasStatusTxt = nextTxt;
+                this.canvasStatusEl.textContent = nextTxt;
+              }
+            }
+          };
+          this._hoverRafWin = hoverWin;
+          if (hoverWin && typeof hoverWin.requestAnimationFrame === "function") {
+            this._hoverRafIsTimeout = false;
+            this._hoverRafId = hoverWin.requestAnimationFrame(runHover);
+          } else if (typeof requestAnimationFrame === "function") {
+            this._hoverRafIsTimeout = false;
+            this._hoverRafId = requestAnimationFrame(runHover);
+          } else {
+            this._hoverRafIsTimeout = true;
+            const st = hoverWin && typeof hoverWin.setTimeout === "function" ? hoverWin.setTimeout.bind(hoverWin) : setTimeout;
+            this._hoverRafId = st(runHover, 16);
+          }
         }
       }
     });
 
     const endDrag = (ev) => {
+      if (activePointerId !== null && typeof c.releasePointerCapture === "function") {
+        try { c.releasePointerCapture(activePointerId); } catch (_) {}
+      }
+      activePointerId = null;
       c.classList.remove("is-dragging");
       const wasMoved = moved;
       this.state.dragNodeId = null;
       this.state.isPanning = false;
       this.state.dragStart = null;
-      if (!wasMoved && ev && ev.type === "mouseup") {
+      if (!wasMoved && ev && (ev.type === "pointerup" || ev.type === "mouseup")) {
         const hit = this.hitTestCanvas(ev.clientX, ev.clientY);
-        if (hit && hit.kind === "node") {
+        if (hit && hit.kind === "ghost") {
+          this.state.selectedGhostId = hit.ghost.id;
+          this.state.selectedSourceId = null;
+          this.state.selectedEdgeId = null;
+          this.state.drawerMode = "ghost";
+          this.drawCanvas();
+          this.renderDrawer();
+        } else if (hit && hit.kind === "node") {
           this.state.selectedSourceId = hit.node.sourceId;
           this.state.selectedEdgeId = null;
           this.state.drawerMode = "node";
@@ -2086,8 +3963,11 @@ class ConstellationView extends ItemView {
         }
       }
     };
-    c.addEventListener("mouseup", endDrag);
-    c.addEventListener("mouseleave", endDrag);
+    c.addEventListener("pointerup", endDrag);
+    c.addEventListener("pointercancel", endDrag);
+    c.addEventListener("pointerleave", (ev) => {
+      if (activePointerId === null) endDrag(ev);
+    });
     c.addEventListener("wheel", (ev) => {
       ev.preventDefault();
       const factor = ev.deltaY < 0 ? 1.12 : 0.89;
@@ -2144,7 +4024,7 @@ class ConstellationView extends ItemView {
         });
 
     const endpoint = cfg.provider === "openai" ? cfg.openaiBaseURL || cfg.baseURL : cfg.provider === "anthropic" ? "https://api.anthropic.com" : "https://generativelanguage.googleapis.com";
-    new ConfirmLLMSynthesisModal(this.app, {
+    openTctModal(new ConfirmLLMSynthesisModal(this.app, {
       providerLabel: `${cfg.provider} (${cfg.model})`,
       endpoint,
       trackLabel: isEpoche ? "Track B: Epoché Blind-Spot" : "Track A: Objective-Guided",
@@ -2153,7 +4033,7 @@ class ConstellationView extends ItemView {
       onConfirm: async () => {
         const notice = new Notice(`Running ${isEpoche ? "Track B Epoché" : "Track A"} verified synthesis...`, 0);
         try {
-          const raw = await Core.callLLM(cfg, promptObj, httpObsidian);
+          const raw = await this.plugin.callLlmWithIrbGuard(cfg, promptObj);
           if (isEpoche) {
             this.state.trackB = Core.verifyTrackBResponse(raw, this.state.corpus, this.state.offlineGraph);
             new Notice(`Track B complete: ${this.state.trackB.emergentBridgeHypotheses.length} bridges, ${this.state.trackB.dialecticalTensions.length} tensions (${this.state.trackB.diagnostics.droppedUngroundedCount} ungrounded dropped).`);
@@ -2169,7 +4049,7 @@ class ConstellationView extends ItemView {
           notice.hide();
         }
       },
-    }).open();
+    }), this.contentEl);
   }
 
   // ── Right Dual-Quote Provenance Drawer Rendering ──────────────────────────
@@ -2266,11 +4146,20 @@ class ConstellationView extends ItemView {
         if (edge.temporal && edge.temporal.badge) chips.createSpan({ cls: "tct-pill is-warn", text: edge.temporal.badge });
         if (edge.jingleWarning) chips.createSpan({ cls: "tct-pill is-warn", text: `⚠️ Term Polysemy Check ("${edge.pivotB}")` });
 
+        // Edge Stance Badge (Wave 9)
+        const stanceInfo = Core.classifyEdgeStance(edge);
+        const sRow = el.createDiv({ cls: "tct-stance-pills" });
+        const sPill = sRow.createSpan({ cls: "tct-pill" });
+        appendSwatchDot(sPill, stanceInfo.color);
+        sPill.createSpan({ text: `Stance: ${stanceInfo.label}` });
+
         // "Why Flat Embeddings Miss This" strip
         const contrast = el.createDiv({ cls: "tct-contrast-strip" });
         contrast.createEl("strong", { text: "Why Flat Embeddings Miss This: " });
         contrast.appendText(
-          edge.kind === "contradicts" || edge.kind === "friction"
+          edge.kind === "manual-link"
+            ? `Human-curated cross-PDF annotation link (${edge.relation || "Related"}) verified across exact highlight anchors.`
+            : edge.kind === "contradicts" || edge.kind === "friction"
             ? "Cosine similarity groups both papers together under shared topic words without detecting opposite epistemic polarity or comparing Slot 6 Methods."
             : edge.kind === "swanson-abc"
             ? `Zero shared citations between clusters—offline Louvain + Swanson A-B-C uncovers shared pivot "${edge.pivotB}" linking "${edge.constructA}" and "${edge.constructC}".`
@@ -2306,7 +4195,7 @@ class ConstellationView extends ItemView {
         // 1-Click Action Bar
         const bar = el.createDiv({ cls: "tct-card-actions" });
         const insBtn = bar.createEl("button", { cls: "tct-btn tct-btn-sm is-primary", text: "📌 Insert Dialectical Pair" });
-        insBtn.addEventListener("click", () => this.plugin.insertDialecticalPairInActiveNote(edge, corpus));
+        insBtn.addEventListener("click", () => this.plugin.insertDialecticalPairInActiveNote(edge, corpus, insBtn));
 
         const hydBtn = bar.createEl("button", { cls: "tct-btn tct-btn-sm", text: "⚓ Persist ^block Anchors" });
         hydBtn.addEventListener("click", () => this.plugin.hydrateAtomsInVault([atomA, atomB].filter(Boolean)));
@@ -2317,7 +4206,7 @@ class ConstellationView extends ItemView {
         const copyBtn = bar.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📋 Copy APA Pair" });
         copyBtn.addEventListener("click", async () => {
           const txt = Core.formatDialecticalPairCalloutMD(edge, corpus);
-          await this.plugin.copyToClipboard(txt);
+          await this.plugin.copyToClipboard(txt, copyBtn);
           new Notice("Copied dual-quote APA dialectical pair callout to clipboard.");
         });
         return;
@@ -2435,6 +4324,31 @@ class ConstellationView extends ItemView {
     }
 
     // ── MODE 5: DEFAULT CORPUS OVERVIEW & TOP DISCOVERIES ──
+    if (this.state.drawerMode === "ghost" && this.state.selectedGhostId && this.state.snowballResult) {
+      const gh = (this.state.snowballResult.candidates || []).find((c) => c.id === this.state.selectedGhostId);
+      if (gh) {
+        const ghHead = el.createDiv({ cls: "tct-drawer-head" });
+        ghHead.createEl("h3", { cls: "tct-drawer-title", text: "👻 Missing Pillar Candidate" });
+        ghHead.createSpan({ cls: "tct-snowball-score", text: `Score ${gh.pillarScore}` });
+        const gCard = el.createDiv({ cls: "tct-card" });
+        gCard.createEl("strong", { text: gh.title });
+        gCard.createDiv({ cls: "setting-item-description", text: `${gh.authors} · ${gh.year || "n.d."} · ${gh.direction} · Cited ${gh.citedByCount}× · ${gh.seedLinksCount} seed(s) linked` });
+        if (gh.doi) gCard.createDiv({ cls: "setting-item-description", text: `DOI: ${gh.doi}` });
+        const gActs = gCard.createDiv({ cls: "tct-card-actions" });
+        if (gh.oaPdfUrl) {
+          const b = gActs.createEl("button", { cls: "tct-btn tct-btn-sm is-primary", text: "📄 Open OA PDF" });
+          b.addEventListener("click", () => {
+            const safeOa = String(gh.oaPdfUrl || "").trim();
+            const w = b.ownerDocument?.defaultView || (typeof window !== "undefined" ? window : null);
+            if (/^https?:\/\//i.test(safeOa) && w && typeof w.open === "function") w.open(safeOa, "_blank", "noopener,noreferrer");
+          });
+        }
+        const backB = gActs.createEl("button", { cls: "tct-btn tct-btn-sm", text: "← Overview" });
+        backB.addEventListener("click", () => { this.state.selectedGhostId = null; this.state.drawerMode = "overview"; this.drawCanvas(); this.renderDrawer(); });
+        return;
+      }
+    }
+
     const head = el.createDiv({ cls: "tct-drawer-head" });
     head.createEl("h3", {
       cls: "tct-drawer-title",
@@ -2453,6 +4367,36 @@ class ConstellationView extends ItemView {
       text: `Gaps: ${resolvedGaps} resolved · ${partialGaps} partial · ${openGaps} open frontiers | Clashes: ${offlineGraph.frictionCandidates.length} | Swanson Bridges: ${offlineGraph.swansonBridges.length} | Mavericks: ${offlineGraph.mavericks.length}`,
     });
 
+    // Wave 9: Toulmin Argument & Stance Filter Map
+    const toulmin = Core.buildToulminArgumentMap(corpus, offlineGraph);
+    const toulDet = el.createEl("details", { cls: "tct-card tct-toulmin-card" });
+    toulDet.open = true;
+    toulDet.createEl("summary", {
+      text: `⚖️ Toulmin & Stance Map (${toulmin.claims.length}C · ${toulmin.warrants.length}W · ${toulmin.rebuttals.length}R · ${toulmin.gaps.length}G)`,
+    });
+    const stanceTrack = toulDet.createDiv({ cls: "aa-edge-track is-amber tct-stance-track" });
+    const stanceRow = stanceTrack.createDiv({ cls: "aa-edge-track-items tct-stance-pills" });
+    const stanceDefs = [
+      { id: "all", label: "All Edges" },
+      { id: "supporting", label: "Supporting" },
+      { id: "contrasting", label: "Contrasting" },
+      { id: "gap-resolution", label: "Gap" },
+      { id: "swanson-bridge", label: "Swanson" },
+    ];
+    for (const st of stanceDefs) {
+      const sb = stanceRow.createEl("button", {
+        type: "button",
+        cls: `tct-btn tct-btn-sm${(this.state.stanceFilter || "all") === st.id ? " is-active" : ""}`,
+        text: st.label,
+      });
+      sb.addEventListener("click", () => {
+        this.state.stanceFilter = st.id;
+        this.drawCanvas();
+        this.renderDrawer();
+      });
+    }
+    stanceTrack.createSpan({ cls: "aa-edge-track-kicker", text: "STANCE" });
+
     // Track A Lens Saturation Scorecard + AI Synthesis Scaffolds preview
     if (this.state.mode === "objective" && this.state.activeProfiles.length) {
       const sat = (this.state.trackA && this.state.trackA.lensSaturation) || Core.computeLensSaturationScorecard(corpus, this.state.activeProfiles, []);
@@ -2463,7 +4407,8 @@ class ConstellationView extends ItemView {
           const r = scCard.createDiv({ cls: "tct-quote-meta" });
           const l = r.createSpan({ cls: "tct-legend-item" });
           appendSwatchDot(l, sr.profileColor);
-          l.createSpan({ text: `${sr.lensName} (${sr.distinctWorkCount} works)` });
+          l.createSpan({ cls: "tct-legend-label", text: `${sr.lensName} (${sr.distinctWorkCount} works)` });
+          setObsTip(l, `${sr.lensName} (${sr.distinctWorkCount} works) — ${sr.status}`);
           r.createSpan({ cls: "tct-pill", text: sr.status });
         }
       }
@@ -2559,7 +4504,7 @@ class ConstellationView extends ItemView {
     }
     const promptObj = Core.buildReviewer2Prompt({ corpus: this.state.corpus, offlineGraph: this.state.offlineGraph, llmConfig: cfg });
     const endpoint = cfg.provider === "openai" ? cfg.openaiBaseURL || cfg.baseURL : cfg.provider === "anthropic" ? "https://api.anthropic.com" : "https://generativelanguage.googleapis.com";
-    new ConfirmLLMSynthesisModal(this.app, {
+    openTctModal(new ConfirmLLMSynthesisModal(this.app, {
       providerLabel: `${cfg.provider} (${cfg.model})`,
       endpoint,
       trackLabel: "Reviewer #2 Defense Q&A",
@@ -2568,7 +4513,7 @@ class ConstellationView extends ItemView {
       onConfirm: async () => {
         const n = new Notice("Generating Reviewer #2 hostile referee questions...", 0);
         try {
-          const raw = await Core.callLLM(cfg, promptObj, httpObsidian);
+          const raw = await this.plugin.callLlmWithIrbGuard(cfg, promptObj);
           this.state.reviewer2Ai = Core.verifyReviewer2Response(raw, this.state.corpus);
           this.renderDrawer();
           this.plugin.playStudioFocusChime();
@@ -2579,7 +4524,7 @@ class ConstellationView extends ItemView {
           n.hide();
         }
       },
-    }).open();
+    }), this.drawerEl || this.contentEl);
   }
 }
 
@@ -2594,10 +4539,46 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
   display() {
     const { containerEl } = this;
     containerEl.empty();
-    const settingsBrand = containerEl.createDiv({ cls: "tct-settings-brand" });
-    const logoHost = settingsBrand.createDiv({ cls: "tct-logo-graphic" });
-    appendSafeTctLogoSvg(logoHost, renderConstellationLogoBentoSVG(getTctUiTheme()));
-    settingsBrand.createEl("h2", { text: "Taxonomy Constellation (Layer 3) Settings" });
+    const uhead = PipelineGuideUI.renderUnifiedHeader(containerEl, this.app, {
+      variant: "modal",
+      extraClass: "tct-settings-brand",
+      titleClass: "tct-settings-brand-title",
+      tone: "constellation",
+      stageId: "l3",
+      bentoSvg: renderConstellationLogoBentoSVG(getTctUiTheme(containerEl && containerEl.ownerDocument)),
+      title: "Taxonomy Constellation",
+      subtitle: "Epistemic graph synthesis, Nested Tag Tree, Citation Snowball & Advisor Briefs",
+      rightClass: "tct-settings-brand-right",
+    });
+    const settingsBrandRight = uhead.rightEl;
+    if (PipelineGuideUI && typeof PipelineGuideUI.appendBetaBadge === "function") {
+      PipelineGuideUI.appendBetaBadge(settingsBrandRight, this.app, {
+        sourcePluginId: "taxonomy-constellation",
+        sourcePluginName: "Taxonomy Constellation Settings",
+      });
+    }
+    if (PipelineGuideUI && typeof PipelineGuideUI.appendSuiteDoctorButton === "function") {
+      PipelineGuideUI.appendSuiteDoctorButton(settingsBrandRight, this.app, {
+        compact: true,
+        sourcePluginId: "taxonomy-constellation",
+        sourcePluginName: "Taxonomy Constellation Settings",
+      });
+    }
+    const settingsGuideBtn = settingsBrandRight.createEl("button", { type: "button", cls: "aa-guide-icon-btn is-compact" });
+    settingsGuideBtn.setAttribute("aria-label", "How to Read Your Constellation & 60-Second Interactive Demo");
+    if (PipelineGuideUI && typeof PipelineGuideUI.mountGuideQuestionIcon === "function") {
+      PipelineGuideUI.mountGuideQuestionIcon(settingsGuideBtn, 13);
+    } else {
+      settingsGuideBtn.textContent = "?";
+    }
+    setObsTip(settingsGuideBtn, "How to Read Your Constellation & 60-Second Interactive Demo");
+    settingsGuideBtn.addEventListener("click", () => {
+      openTctModal(new HowToReadConstellationModal(this.app, this.plugin, async () => {
+        const view = await this.plugin.activateView(settingsGuideBtn);
+        if (view) view.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
+      }), settingsGuideBtn);
+    });
+    appendTctAporiaAtelierMark(settingsBrandRight, "Taxonomy Constellation Settings", { iconOnly: true });
 
     // Researcher Suite Health Strip (Zero-Fragmentation Companion Discovery)
     const status = this.plugin.getSuiteHealthStatus();
@@ -2620,21 +4601,21 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
     setObsTip(
       sparkleBtn,
       this.plugin.isAtelierUnlocked()
-        ? "Atelier Collector Mural Themes unlocked! (Click 5× or press Alt+Shift+E to shimmer)"
-        : "Researcher Suite Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)"
+        ? "Atelier Collector Mural Themes unlocked! (Click 5× or run Epoché to shimmer)"
+        : "Aporia Atelier Studio (Easter egg: rapid-click 5× or run Epoché command!)"
     );
     sparkleBtn.addEventListener("click", () => {
       this.plugin.recordSparkleClick(strip, () => this.display());
     });
 
     const syncBtn = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "🔄 Sync Palette Across Suite" });
-    setObsTip(syncBtn, "Synchronize your 9-slot semantic color palette across Note-Taker, PDF Triage, and Constellation");
+    setObsTip(syncBtn, "Synchronize your 9-slot semantic color palette across Note-Taker, Taxonomy Triage, and Constellation");
     syncBtn.addEventListener("click", async () => {
       const n = await this.plugin.syncPaletteAcrossSuite();
       new Notice(
         n > 0
           ? `Synced 9-slot semantic palette across ${n} companion plugin${n === 1 ? "" : "s"}.`
-          : "Palette ready (install Taxonomy Note-Taker or PDF Triage for cross-suite sync)."
+          : "Palette ready (install Taxonomy Note-Taker or Taxonomy Triage for cross-suite sync)."
       );
       this.display();
     });
@@ -2652,14 +4633,19 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
     });
 
     const howBtn = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "? How to Read" });
-    howBtn.addEventListener("click", async () => {
-      const view = await this.plugin.activateView();
-      new HowToReadConstellationModal(this.app, this.plugin, () => {
+    howBtn.addEventListener("click", () => {
+      openTctModal(new HowToReadConstellationModal(this.app, this.plugin, async () => {
+        const view = await this.plugin.activateView(howBtn);
         if (view) view.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
-      }).open();
+      }), howBtn);
     });
 
-    new Setting(containerEl)
+    const tagSet = (setting, id) => {
+      if (setting && setting.settingEl && id) setting.settingEl.dataset.settingId = id;
+      return setting;
+    };
+
+    tagSet(new Setting(containerEl), "inheritTriageConfig")
       .setName("Inherit LLM provider, models & API keys from Taxonomy Triage")
       .setDesc("Automatically reuses your Taxonomy Triage secretStorage credentials and Research Objectives so you never enter keys twice.")
       .addToggle((t) =>
@@ -2670,7 +4656,7 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
         })
       );
 
-    new Setting(containerEl)
+    tagSet(new Setting(containerEl), "provider")
       .setName("Optional AI Provider (Track A / Track B / Reviewer #2)")
       .setDesc("All local graph discovery runs 100% offline. Select a provider only if using optional AI synthesis.")
       .addDropdown((d) =>
@@ -2685,7 +4671,7 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
           })
       );
 
-    new Setting(containerEl)
+    tagSet(new Setting(containerEl), "openaiBaseURL")
       .setName("OpenAI-Compatible / Local Ollama Base URL")
       .setDesc("Default: http://localhost:11434/v1 for local Ollama.")
       .addText((t) =>
@@ -2695,7 +4681,7 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
         })
       );
 
-    new Setting(containerEl)
+    tagSet(new Setting(containerEl), "modelId")
       .setName("Model ID")
       .setDesc("Model used for optional synthesis when not inheriting from Taxonomy Triage.")
       .addText((t) =>
@@ -2726,7 +4712,7 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
         })
       );
 
-    new Setting(containerEl)
+    tagSet(new Setting(containerEl), "excludeArchivalSlot8")
       .setName("Exclude Slot 8 (Archival Context) from Empirical Claim Vectors")
       .setDesc("Recommended: keeps third-party background abstracts out of empirical contradiction & Swanson bridge vectors.")
       .addToggle((t) =>
@@ -2736,9 +4722,19 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
         })
       );
 
-    new Setting(containerEl)
-      .setName("Read ZotFlow IndexedDB (Streaming openCursor)")
-      .setDesc("Passively harvests PDF annotations & child notes from local zotflow-dev cache without loading all records into RAM.")
+    tagSet(new Setting(containerEl), "useZoteroDesk")
+      .setName("Use Zotero Desk (Layer 0 Public API)")
+      .setDesc("Preferred source for PDF highlights, child notes, Personal & Group collections, and in-tab PDF jumps when Zotero Desk is active.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.useZoteroDesk !== false).onChange(async (v) => {
+          this.plugin.settings.useZoteroDesk = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    tagSet(new Setting(containerEl), "enableZotFlowIdb")
+      .setName("Read local ZotFlow annotation cache")
+      .setDesc("Reads PDF highlights and child notes incrementally from a local ZotFlow cache with low memory usage when Zotero Desk is unavailable.")
       .addToggle((t) =>
         t.setValue(this.plugin.settings.enableZotFlowIdb).onChange(async (v) => {
           this.plugin.settings.enableZotFlowIdb = v;
@@ -2780,7 +4776,7 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
         })
       );
 
-    new Setting(containerEl)
+    tagSet(new Setting(containerEl), "outputFolder")
       .setName("Export Output Folder")
       .setDesc("Vault folder where Panoramic Murals (.excalidraw.md/.svg/.pdf), .base/.csv matrices, and HTML Advisor Briefs are saved.")
       .addText((t) =>
@@ -2790,7 +4786,7 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
         })
       );
 
-    new Setting(containerEl)
+    tagSet(new Setting(containerEl), "muralTheme")
       .setName("Panoramic Mural theme")
       .setDesc(
         this.plugin.isAtelierUnlocked()
@@ -2825,7 +4821,7 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
         );
     }
 
-    new Setting(containerEl)
+    tagSet(new Setting(containerEl), "enableMilestoneShimmer")
       .setName("Milestone Constellation Shimmer (Swanson A-B-C bridge discovery)")
       .setDesc("Traces a subtle 2-second golden constellation shimmer and quiet scholarly aphorism when your corpus uncovers its first Swanson A-B-C bridge.")
       .addToggle((t) =>
@@ -2835,7 +4831,7 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
         })
       );
 
-    const chimeSetting = new Setting(containerEl)
+    const chimeSetting = tagSet(new Setting(containerEl), "focusChimeEnabled")
       .setName("Studio Focus Chime on synthesis completion")
       .setDesc("Synthesizes a warm pure-WebAudio 2-note Rhodes pentatonic chord when optional AI synthesis completes (zero audio files; muted by default).");
     if (typeof chimeSetting.addButton === "function") {
@@ -2860,11 +4856,305 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
       { id: "openaiBaseURL", name: "OpenAI-Compatible / Local Ollama Base URL", desc: "Default: http://localhost:11434/v1.", type: "text" },
       { id: "modelId", name: "Model ID", desc: "Model used for optional synthesis when not inheriting.", type: "text" },
       { id: "muralTheme", name: "Panoramic Mural theme", desc: "Auto, Dark, Light, or unlocked Atelier Collector themes.", type: "dropdown" },
+      { id: "excludeArchivalSlot8", name: "Exclude Slot 8 (Archival Context) from Empirical Claim Vectors", desc: "Keeps background abstracts out of empirical claim vectors.", type: "toggle" },
+      { id: "useZoteroDesk", name: "Use Zotero Desk (Layer 0 Public API)", desc: "Prefer Zotero Desk for annotations, notes, collections, and in-tab PDF jumps.", type: "toggle" },
+      { id: "enableZotFlowIdb", name: "Read local ZotFlow annotation cache", desc: "Reads PDF highlights and child notes incrementally from a local ZotFlow cache with low memory usage.", type: "toggle" },
+      { id: "outputFolder", name: "Export Output Folder", desc: "Vault folder where Panoramic Murals, matrices, and HTML Advisor Briefs are saved.", type: "text" },
       { id: "enableMilestoneShimmer", name: "Milestone Constellation Shimmer", desc: "Golden shimmer on first Swanson A-B-C bridge.", type: "toggle" },
       { id: "focusChimeEnabled", name: "Studio Focus Chime", desc: "Pure-WebAudio Rhodes chord on optional AI synthesis completion.", type: "toggle" },
     ];
   }
+
+  renderTab() {
+    this.display();
+  }
+
+  getElementForDefinition(def) {
+    if (!this.containerEl) return null;
+    const defId = String((def && def.id) || "").trim();
+    if (defId) {
+      const byId = this.containerEl.querySelector(`.setting-item[data-setting-id="${defId.replace(/"/g, "")}"]`);
+      if (byId) return byId;
+    }
+    const want = String((def && def.name) || "").trim().toLowerCase();
+    if (!want) return null;
+    const items = Array.from(this.containerEl.querySelectorAll(".setting-item"));
+    let partial = null;
+    for (const item of items) {
+      const nameEl = item.querySelector(".setting-item-name");
+      const txt = String((nameEl && nameEl.textContent) || "").trim().toLowerCase();
+      if (!txt) continue;
+      if (txt === want) return item;
+      if (!partial && (txt.includes(want) || want.includes(txt))) partial = item;
+    }
+    return partial;
+  }
 }
+
+// ── Native Obsidian Bases Custom View (Wave 8.2) ────────────────────────────
+
+const SynthesisMatrixBasesView = BasesViewBase
+  ? class SynthesisMatrixBasesView extends BasesViewBase {
+      constructor(controller, containerEl, plugin) {
+        super(controller);
+        this.type = "taxonomy-synthesis-matrix";
+        this.containerEl = containerEl;
+        this.plugin = plugin;
+        this.selectedCell = null;
+        this._noteHarvestCache = new Map();
+        this._renderSeq = 0;
+      }
+
+      onDataUpdated() {
+        this._renderMatrix();
+      }
+
+      async _harvestFileCached(file) {
+        if (!(file instanceof TFile)) return { slotCounts: {}, slotQuotes: {}, searchText: "" };
+        const mtime = (file.stat && file.stat.mtime) || 0;
+        const cached = this._noteHarvestCache.get(file.path);
+        if (cached && cached.mtime === mtime) return cached.data;
+        try {
+          const text = await this.app.vault.cachedRead(file);
+          const tax = typeof this.plugin.resolveActiveTaxonomy === "function" ? this.plugin.resolveActiveTaxonomy() : null;
+          const slots = (tax && Array.isArray(tax.slots) && tax.slots.length ? tax.slots : Core.DEFAULT_SLOTS);
+          const res = Core.harvestObsidianMarkdownNote(text, { path: file.path, slots });
+          const slotCounts = {};
+          const slotQuotes = {};
+          for (const atom of res.atoms || []) {
+            const sn = String(atom.slot || atom.slotNum || "");
+            if (!sn) continue;
+            slotCounts[sn] = (slotCounts[sn] || 0) + 1;
+            if (!slotQuotes[sn]) slotQuotes[sn] = [];
+            slotQuotes[sn].push({
+              text: atom.quote || atom.text || "",
+              pageLabel: atom.pageLabel || "",
+              line: (atom.locator && atom.locator.lineStart) || 0,
+            });
+          }
+          const data = {
+            slotCounts,
+            slotQuotes,
+            searchText: `${file.basename} ${(res.source && res.source.title) || ""} ${(text || "").slice(0, 1200)}`,
+          };
+          this._noteHarvestCache.set(file.path, { mtime, data });
+          return data;
+        } catch (_) {
+          return { slotCounts: {}, slotQuotes: {}, searchText: file.basename };
+        }
+      }
+
+      async _cycleFrontmatterField(file, fieldKey, currentVal) {
+        const nextVal = Core.nextMatrixFieldCycleValue(fieldKey, currentVal);
+        if (typeof this.app.fileManager.processFrontMatter !== "function") return;
+        await this.app.fileManager.processFrontMatter(file, (fm) => {
+          if (nextVal) fm[fieldKey] = nextVal;
+          else delete fm[fieldKey];
+        });
+        this._renderMatrix();
+      }
+
+      async _renderMatrix() {
+        const seq = ++this._renderSeq;
+        const root = this.containerEl;
+        if (!root || !this.data) return;
+        root.empty();
+        const wrap = root.createDiv({ cls: "tct-bases-matrix-root" });
+
+        const entries = this.data && Array.isArray(this.data.data) ? this.data.data : [];
+        let columnMode = "slots";
+        let showAuditShield = true;
+        let compactRows = false;
+        try {
+          const cfg = this.config;
+          if (cfg && typeof cfg.get === "function") {
+            columnMode = cfg.get("columnMode") || "slots";
+            showAuditShield = cfg.get("showAuditShield") !== false;
+            compactRows = Boolean(cfg.get("compactRows"));
+          }
+        } catch (_) {}
+        if (compactRows) wrap.addClass("is-compact");
+
+        const reg = typeof window !== "undefined" ? window.__researcherSuiteRegistry : null;
+        const cpa = reg && typeof reg.getPlugin === "function" ? reg.getPlugin("citation-provenance") : null;
+        const tpt = this.app && this.app.plugins && this.app.plugins.plugins ? this.app.plugins.plugins["taxonomy-pdf-triage"] : null;
+        const activeObjs = tpt && typeof tpt.getActiveObjectiveProfiles === "function" ? tpt.getActiveObjectiveProfiles() : [];
+        const tax = typeof this.plugin.resolveActiveTaxonomy === "function" ? this.plugin.resolveActiveTaxonomy() : null;
+        const slots = (tax && Array.isArray(tax.slots) && tax.slots.length ? tax.slots : Core.DEFAULT_SLOTS);
+
+        const rawRows = [];
+        const fileByPath = new Map();
+        for (const entry of entries) {
+          const file = entry && entry.file;
+          if (!(file instanceof TFile) || file.extension !== "md") continue;
+          fileByPath.set(file.path, file);
+          const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter || {};
+          const harvested = await this._harvestFileCached(file);
+          if (seq !== this._renderSeq) return;
+          const hist = cpa && typeof cpa.getLastAuditForFile === "function" ? cpa.getLastAuditForFile(file.path) : null;
+          const liveAudit = hist && hist.frontmatterSummary && hist.frontmatterSummary.tct_audit;
+          const ym = /\d{4}/.exec(String(fm.year || fm.date || ""));
+          rawRows.push({
+            filePath: file.path,
+            title: fm.title || file.basename,
+            citekey: fm.citationKey || fm.citekey || fm.citation_key || "",
+            year: ym ? ym[0] : "",
+            frontmatter: fm,
+            slotCounts: harvested.slotCounts,
+            slotQuotes: harvested.slotQuotes,
+            searchText: harvested.searchText,
+            auditHealth: liveAudit || fm.tct_audit || "",
+          });
+        }
+
+        const model = Core.buildBasesSynthesisMatrixModel(rawRows, {
+          columnMode,
+          slots,
+          objectives: activeObjs,
+        });
+
+        const header = wrap.createDiv({ cls: "tct-bases-header" });
+        const stats = header.createDiv({ cls: "tct-bases-stats" });
+        stats.createSpan({ cls: "tct-pill", text: `${model.summary.totalPapers} paper${model.summary.totalPapers === 1 ? "" : "s"}` });
+        stats.createSpan({ cls: "tct-pill", text: `${model.summary.totalCoded} coded` });
+        if (showAuditShield && model.summary.retractedCount > 0) {
+          stats.createSpan({ cls: "tct-pill tct-bases-shield-bad", text: `🚨 ${model.summary.retractedCount} retracted` });
+        }
+        if (showAuditShield && model.summary.warnCount > 0) {
+          stats.createSpan({ cls: "tct-pill tct-bases-shield-warn", text: `⚠️ ${model.summary.warnCount} review` });
+        }
+        if (showAuditShield && model.summary.passCount > 0) {
+          stats.createSpan({ cls: "tct-pill tct-bases-shield-ok", text: `🛡️ ${model.summary.passCount} verified` });
+        }
+
+        const acts = header.createDiv({ cls: "tct-bases-actions" });
+        const openConBtn = acts.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "🌌 Constellation" });
+        openConBtn.addEventListener("click", () => this.plugin.activateView());
+        const hydBtn = acts.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "💾 Hydrate .base" });
+        hydBtn.addEventListener("click", () => {
+          const lastView = this.app.workspace.getLeavesOfType(VIEW_TYPE_CONSTELLATION)[0]?.view;
+          if (lastView && lastView.state && lastView.state.corpus) {
+            this.plugin.hydrateBaseFrontmatterProperties(lastView.state);
+          } else {
+            this.plugin.activateView();
+          }
+        });
+
+        if (!model.rows.length) {
+          wrap.createDiv({ cls: "tct-bases-empty", text: "No matching Markdown notes in this Base filter." });
+          return;
+        }
+
+        const tableWrap = wrap.createDiv({ cls: "tct-bases-table-wrap" });
+        const table = tableWrap.createEl("table", { cls: "tct-bases-table" });
+        const thead = table.createEl("thead");
+        const htr = thead.createEl("tr");
+        htr.createEl("th", { cls: "tct-bases-col-paper", text: "Paper" });
+        htr.createEl("th", { text: "Tier" });
+        htr.createEl("th", { text: "PRISMA" });
+        htr.createEl("th", { text: "Stance" });
+        for (const col of model.columns) {
+          const th = htr.createEl("th", { cls: "tct-bases-col-dyn" });
+          if (col.hex) appendSwatchDot(th, col.hex);
+          th.createSpan({ text: col.label });
+          setObsTip(th, col.fullLabel);
+        }
+
+        const tbody = table.createEl("tbody");
+        for (const row of model.rows) {
+          const file = fileByPath.get(row.filePath);
+          const tr = tbody.createEl("tr");
+          const ptd = tr.createEl("td", { cls: "tct-bases-col-paper" });
+          const pRow = ptd.createDiv({ cls: "tct-bases-paper-row" });
+          const link = pRow.createEl("button", { type: "button", cls: "tct-bases-paper-link", text: row.title });
+          setObsTip(link, row.filePath);
+          link.addEventListener("click", () => {
+            if (file) this.app.workspace.openLinkText(file.path, "", false);
+          });
+          if (showAuditShield && row.auditHealth) {
+            const shieldText = row.auditHealth === "retracted" ? "🚨" : (row.auditHealth === "pass" || row.auditHealth === "healthy") ? "🛡️" : "⚠️";
+            const shieldCls = row.auditHealth === "retracted" ? "tct-bases-shield-bad" : (row.auditHealth === "pass" || row.auditHealth === "healthy") ? "tct-bases-shield-ok" : "tct-bases-shield-warn";
+            const sb = pRow.createSpan({ cls: `tct-bases-shield-dot ${shieldCls}`, text: shieldText });
+            setObsTip(sb, `Layer 4 Audit: ${row.auditHealth}`);
+          }
+          const subParts = [];
+          if (row.year) subParts.push(row.year);
+          if (row.citekey) subParts.push(`@${row.citekey}`);
+          if (subParts.length) ptd.createDiv({ cls: "tct-bases-paper-sub", text: subParts.join(" · ") });
+
+          const makeCycleTd = (fieldKey, rawVal, placeholder) => {
+            const td = tr.createEl("td");
+            const btn = td.createEl("button", {
+              type: "button",
+              cls: `tct-bases-cycle-pill${rawVal ? " is-set" : ""}`,
+              text: rawVal ? String(rawVal).replace(/^\d+_/, "").replace(/_/g, " ") : placeholder,
+            });
+            setObsTip(btn, `Click to cycle ${fieldKey} (writes YAML frontmatter)`);
+            btn.addEventListener("click", () => {
+              if (file) this._cycleFrontmatterField(file, fieldKey, rawVal);
+            });
+          };
+          makeCycleTd("tpt_reading_tier", row.readingTier, "—");
+          makeCycleTd("prisma_status", row.prismaStatus, "—");
+          makeCycleTd("tct_stance", row.stance, "—");
+
+          for (const col of model.columns) {
+            const td = tr.createEl("td", { cls: "tct-bases-col-dyn" });
+            const cell = row.cells[col.key] || {};
+            if (col.kind === "prop") {
+              td.createSpan({ cls: "tct-bases-prop-val", text: cell.value || "—" });
+            } else if (cell.count > 0) {
+              const btn = td.createEl("button", { type: "button", cls: "tct-bases-dot-btn" });
+              if (this.selectedCell && this.selectedCell.filePath === row.filePath && this.selectedCell.colKey === col.key) {
+                btn.addClass("is-active");
+              }
+              appendSwatchDot(btn, col.hex || "#38bdf8");
+              btn.createSpan({ text: String(cell.count) });
+              setObsTip(btn, `${col.fullLabel}: ${cell.count} passage(s) — click to preview`);
+              btn.addEventListener("click", () => {
+                this.selectedCell = {
+                  filePath: row.filePath,
+                  title: row.title,
+                  colKey: col.key,
+                  colLabel: col.fullLabel,
+                  hex: col.hex || "#38bdf8",
+                  quotes: cell.quotes || [],
+                };
+                this._renderMatrix();
+              });
+            } else {
+              td.createSpan({ cls: "tct-bases-empty-dot", text: "·" });
+            }
+          }
+        }
+
+        if (this.selectedCell) {
+          const drw = wrap.createDiv({ cls: "tct-bases-quote-drawer" });
+          const dh = drw.createDiv({ cls: "tct-bases-drawer-head" });
+          const dTitle = dh.createDiv({ cls: "tct-bases-paper-row" });
+          appendSwatchDot(dTitle, this.selectedCell.hex);
+          dTitle.createEl("strong", { text: `${this.selectedCell.title} — ${this.selectedCell.colLabel}` });
+          const dActs = dh.createDiv({ cls: "tct-bases-actions" });
+          const openBtn = dActs.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "Open Note" });
+          openBtn.addEventListener("click", () => this.app.workspace.openLinkText(this.selectedCell.filePath, "", false));
+          const xBtn = dActs.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "×" });
+          xBtn.addEventListener("click", () => {
+            this.selectedCell = null;
+            this._renderMatrix();
+          });
+          if (!this.selectedCell.quotes.length) {
+            drw.createDiv({ cls: "tct-bases-empty", text: "Matched via note metadata/keywords." });
+          } else {
+            for (const q of this.selectedCell.quotes.slice(0, 6)) {
+              const qc = drw.createDiv({ cls: "tct-bases-quote-card" });
+              qc.createSpan({ text: `“${q.text}”` });
+              if (q.pageLabel) qc.createSpan({ cls: "tct-bases-quote-pg", text: ` (p. ${q.pageLabel})` });
+            }
+          }
+        }
+      }
+    }
+  : null;
 
 // ── Main Obsidian Plugin Class ──────────────────────────────────────────────
 
@@ -2878,24 +5168,59 @@ class TaxonomyConstellationPlugin extends Plugin {
     }
 
     this.registerView(VIEW_TYPE_CONSTELLATION, (leaf) => new ConstellationView(leaf, this));
+    if (SynthesisMatrixBasesView && typeof this.registerBasesView === "function") {
+      try {
+        this.registerBasesView("taxonomy-synthesis-matrix", {
+          name: "Synthesis Matrix",
+          icon: "grid-3x3",
+          factory: (controller, containerEl) => new SynthesisMatrixBasesView(controller, containerEl, this),
+          options: () => [
+            {
+              type: "dropdown",
+              key: "columnMode",
+              displayName: "Matrix Columns",
+              options: {
+                slots: "Taxonomy Slots (1–9)",
+                objectives: "Active Objectives",
+                properties: "Hydrated Properties (tct_*)",
+              },
+              default: "slots",
+            },
+            { type: "toggle", key: "showAuditShield", displayName: "Show Layer 4 Audit Shield", default: true },
+            { type: "toggle", key: "compactRows", displayName: "Compact Rows", default: false },
+          ],
+        });
+      } catch (e) {
+        console.debug("[taxonomy-constellation] registerBasesView skipped", e);
+      }
+    }
     this.addRibbonIcon("sparkles", "Open Taxonomy Constellation", () => this.activateView());
     this.addSettingTab(new TaxonomyConstellationSettingTab(this.app, this));
+    if (PipelineGuideUI && typeof PipelineGuideUI.installSuiteMultiWindowMenuGuard === "function") {
+      PipelineGuideUI.installSuiteMultiWindowMenuGuard(this.app, (this.manifest && this.manifest.id) || "taxonomy-constellation");
+    }
     this.registerWithSuiteRegistry();
 
     this.addCommand({
+      id: "open-synthesis-matrix-base",
+      name: "Open or create synthesis matrix (.base)",
+      callback: () => this.openOrCreateSynthesisMatrixBase(),
+    });
+
+    this.addCommand({
       id: "constellation-open-command-center",
-      name: "🎛️ Open Researcher Suite Command Center",
+      name: "Open Aporia Atelier command center",
       callback: () => this.openCommandCenter("objectives"),
     });
 
     this.addCommand({
       id: "open-constellation",
-      name: "Open Taxonomy Constellation",
+      name: "Open workspace",
       callback: () => this.activateView(),
     });
     this.addCommand({
       id: "constellation-current-folder",
-      name: "Harvest & Open Constellation for Current Folder",
+      name: "Harvest and open workspace for current folder",
       callback: async () => {
         const view = await this.activateView();
         if (view) await this.loadScopeIntoView({ kind: "current-folder" }, view);
@@ -2903,7 +5228,7 @@ class TaxonomyConstellationPlugin extends Plugin {
     });
     this.addCommand({
       id: "constellation-whole-vault",
-      name: "Harvest & Open Constellation for Whole Vault",
+      name: "Harvest and open workspace for whole vault",
       callback: async () => {
         const view = await this.activateView();
         if (view) await this.loadScopeIntoView({ kind: "whole-vault" }, view);
@@ -2911,7 +5236,7 @@ class TaxonomyConstellationPlugin extends Plugin {
     });
     this.addCommand({
       id: "constellation-demo-sandbox",
-      name: "Launch 60-Second Interactive Demo Constellation",
+      name: "Launch 60-second interactive demo workspace",
       callback: async () => {
         const view = await this.activateView();
         if (view) view.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
@@ -2919,33 +5244,32 @@ class TaxonomyConstellationPlugin extends Plugin {
     });
     this.addCommand({
       id: "constellation-live-playground",
-      name: "🧪 Launch 60-Second Live Playground Note (Zero-Download Sandbox)",
+      name: "Launch 60-second live playground note",
       callback: () => this.launchLivePlayground(),
     });
     this.addCommand({
       id: "constellation-browse-discipline-presets",
-      name: "📚 Browse Curated Discipline Methodology Presets…",
+      name: "Browse curated discipline methodology presets",
       callback: () => this.openDisciplinePresetsModal(),
     });
     this.addCommand({
       id: "constellation-unlock-atelier-epoche",
-      name: "✨ Epoché: Unlock Atelier Collector Mural Themes",
-      hotkeys: [{ modifiers: ["Alt", "Shift"], key: "E" }],
+      name: "Epoché: unlock Atelier collector mural themes",
       callback: () => {
         this.unlockAtelierThemes();
       },
     });
     this.addCommand({
       id: "constellation-export-mural",
-      name: "Export Panoramic Corpus Synthesis Mural (.excalidraw.md / .svg / .pdf)",
+      name: "Export panoramic corpus synthesis mural (.excalidraw.md, .svg, .pdf)",
       callback: async () => {
         const view = await this.activateView();
-        if (view && view.state.corpus) new ExportConstellationModal(this.app, this, view.state).open();
+        if (view && view.state.corpus) openTctModal(new ExportConstellationModal(this.app, this, view.state), view.contentEl);
       },
     });
     this.addCommand({
       id: "constellation-export-matrix",
-      name: "Export Living Obsidian .base + CSV Evidence Matrix",
+      name: "Export living .base and CSV evidence matrix",
       callback: async () => {
         const view = await this.activateView();
         if (view && view.state.corpus) await this.exportMatrixAndBase(view.state);
@@ -2953,7 +5277,7 @@ class TaxonomyConstellationPlugin extends Plugin {
     });
     this.addCommand({
       id: "constellation-export-html",
-      name: "Export Standalone Interactive HTML Advisor Brief",
+      name: "Export standalone interactive HTML advisor brief",
       callback: async () => {
         const view = await this.activateView();
         if (view && view.state.corpus) await this.exportStandaloneAdvisorBrief(view.state);
@@ -2961,12 +5285,20 @@ class TaxonomyConstellationPlugin extends Plugin {
     });
     this.addCommand({
       id: "constellation-how-to-read",
-      name: "Open How to Read Your Constellation Guide",
+      name: "Open quick guide",
       callback: async () => {
         const view = await this.activateView();
-        new HowToReadConstellationModal(this.app, this, () => {
+        openTctModal(new HowToReadConstellationModal(this.app, this, () => {
           if (view) view.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
-        }).open();
+        }), view && view.contentEl);
+      },
+    });
+    this.addCommand({
+      id: "constellation-open-tag-tree",
+      name: "Open nested tag tree explorer",
+      callback: async () => {
+        const view = await this.activateView();
+        openTctModal(new NestedTagTreeModal(this.app, this, view), view && view.contentEl);
       },
     });
 
@@ -2986,7 +5318,37 @@ class TaxonomyConstellationPlugin extends Plugin {
   }
 
   onunload() {
+    if (this._shimmerTimer) {
+      clearTimeout(this._shimmerTimer);
+      this._shimmerTimer = null;
+    }
+    try {
+      const leaves = (this.app && this.app.workspace && typeof this.app.workspace.getLeavesOfType === "function")
+        ? this.app.workspace.getLeavesOfType(VIEW_TYPE_CONSTELLATION) || []
+        : [];
+      for (const leaf of leaves) {
+        const v = leaf && leaf.view;
+        if (v && v.state && v.state.healthClickTimer) {
+          clearTimeout(v.state.healthClickTimer);
+          v.state.healthClickTimer = null;
+        }
+      }
+    } catch (_) {}
     this.unregisterFromSuiteRegistry();
+    if (PipelineGuideUI) {
+      if (typeof PipelineGuideUI.dismissActiveWorkspaceMenu === "function") {
+        try { PipelineGuideUI.dismissActiveWorkspaceMenu(null, this.app); } catch (_) {}
+      }
+      if (typeof PipelineGuideUI.teardownFloatingSuiteDocks === "function") {
+        try { PipelineGuideUI.teardownFloatingSuiteDocks(this.app); } catch (_) {}
+      }
+      if (typeof PipelineGuideUI.teardownSuiteWorkspaceHistoryIfEmpty === "function") {
+        try { PipelineGuideUI.teardownSuiteWorkspaceHistoryIfEmpty(this.app); } catch (_) {}
+      }
+      if (typeof PipelineGuideUI.teardownSuiteMultiWindowMenuGuard === "function") {
+        try { PipelineGuideUI.teardownSuiteMultiWindowMenuGuard(this.app, (this.manifest && this.manifest.id) || "taxonomy-constellation"); } catch (_) {}
+      }
+    }
   }
 
   getSuiteRegistry() {
@@ -3250,18 +5612,106 @@ class TaxonomyConstellationPlugin extends Plugin {
     return false;
   }
 
+  getChronicleLevelReport(opts = {}) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const bundle = this._lastConstellationBundle || this.getCachedConstellationBundle({ includeDemo: true }) || {};
+    const isDemo = Boolean(bundle.isDemo || (bundle.corpus && bundle.corpus.isDemo));
+    const g = bundle.offlineGraph || {};
+    const rawCorpus = bundle.corpus;
+    const sources = Array.isArray(rawCorpus && rawCorpus.sources)
+      ? rawCorpus.sources
+      : Array.isArray(rawCorpus)
+      ? rawCorpus
+      : [];
+    const nCount = Array.isArray(g.nodes)
+      ? g.nodes.length
+      : sources.length > 0
+      ? sources.length
+      : Array.isArray(g.paperGraph && g.paperGraph.nodes)
+      ? g.paperGraph.nodes.length
+      : 0;
+    const eCount = Array.isArray(g.edges)
+      ? g.edges.length
+      : Array.isArray(g.discoveryEdges)
+      ? g.discoveryEdges.length
+      : Array.isArray(g.paperGraph && g.paperGraph.edges)
+      ? g.paperGraph.edges.length
+      : 0;
+    const clusterCount = Array.isArray(g.clusters)
+      ? g.clusters.length
+      : Array.isArray(g.communities)
+      ? g.communities.length
+      : 0;
+    const bridgeCount = Array.isArray(g.swansonBridges) ? g.swansonBridges.length : 0;
+    const hasActivity = (nCount > 0 || eCount > 0) && !(o.autoSnapshot && isDemo);
+    const runAt = hasActivity ? (bundle.updatedAt || new Date().toISOString()) : "";
+    const citekeys = hasActivity && !isDemo
+      ? sources.map((s) => s && s.citekey).filter(Boolean).slice(0, 300)
+      : [];
+    return {
+      levelCode: "L3",
+      hasRun: hasActivity,
+      runAt,
+      pluginId: "taxonomy-constellation",
+      pluginName: "Taxonomy Constellation",
+      platform: "obsidian",
+      headline: hasActivity
+        ? `${nCount} corpus nodes · ${eCount} synthesis edges · ${clusterCount} Louvain clusters · ${bridgeCount} Swanson bridges${isDemo ? " (Starter Demo)" : ""}`
+        : "No Constellation synthesis graph built yet",
+      metrics: hasActivity
+        ? {
+            graphNodes: nCount,
+            synthesisEdges: eCount,
+            louvainClusters: clusterCount,
+            swansonBridges: bridgeCount,
+          }
+        : {},
+      rehydration: citekeys.length ? { citekeys } : {},
+    };
+  }
+
+  async stagePathsInShareKit(paths, { openDrawer = true } = {}) {
+    const clean = (Array.isArray(paths) ? paths : [paths])
+      .map((p) => normalizePath(String(p || "").trim()))
+      .filter(Boolean);
+    if (!clean.length) return false;
+    const g = typeof window !== "undefined" ? window : globalThis;
+    const reg = g && g.__researcherSuiteRegistry;
+    if (reg && typeof reg.stageAssetsInShareKit === "function") {
+      await reg.stageAssetsInShareKit(clean, { openDrawer });
+      return true;
+    }
+    const triage = reg && typeof reg.getPlugin === "function" ? reg.getPlugin("taxonomy-pdf-triage") : null;
+    if (triage && typeof triage.stageAssetsInShareKit === "function") {
+      await triage.stageAssetsInShareKit(clean, { openDrawer });
+      return true;
+    }
+    const doc = (typeof activeDocument !== "undefined" && activeDocument) || (typeof document !== "undefined" ? document : null);
+    const msg = `Saved to ${clean[0]}. Enable Taxonomy Triage to stage directly into the Colleague Share Kit Cart.`;
+    if (PipelineGuideUI && typeof PipelineGuideUI.showWindowAwareNotice === "function") {
+      PipelineGuideUI.showWindowAwareNotice(doc, msg);
+    } else {
+      new Notice(msg);
+    }
+    return false;
+  }
+
   registerWithSuiteRegistry() {
     const reg = this.getSuiteRegistry();
     if (!reg) return;
     try {
       const getEgo = (keyOrPath, opts) => this.getEgoNeighbors(keyOrPath, opts);
       const focusP = (keyOrPath, opts) => this.focusPaper(keyOrPath, opts);
+      const getAssetFolders = () => [this.settings.outputFolder || "_Constellation_Exports"];
+      const getChronicle = (opts) => this.getChronicleLevelReport(opts);
       const entry = reg.registerPlugin({
         id: "taxonomy-constellation",
         name: "Taxonomy Constellation",
         layer: 3,
-        version: this.manifest?.version || "1.3.1",
+        version: this.manifest?.version || "1.12.0",
         getHealth: () => this.getSuiteHealthStatus(),
+        getAssetFolders,
+        getChronicleLevelReport: getChronicle,
         getPalette: () => this.resolveActiveTaxonomy(),
         applyPalette: async (slots) => {
           await this.refreshCompanionPalette({ slots });
@@ -3278,6 +5728,8 @@ class TaxonomyConstellationPlugin extends Plugin {
       });
       if (entry && typeof entry.getEgoNeighbors !== "function") entry.getEgoNeighbors = getEgo;
       if (entry && typeof entry.focusPaper !== "function") entry.focusPaper = focusP;
+      if (entry && typeof entry.getAssetFolders !== "function") entry.getAssetFolders = getAssetFolders;
+      if (entry && typeof entry.getChronicleLevelReport !== "function") entry.getChronicleLevelReport = getChronicle;
     } catch (_) {}
   }
 
@@ -3295,7 +5747,7 @@ class TaxonomyConstellationPlugin extends Plugin {
     if (tpt && typeof tpt.activateCommandCenterView === "function") {
       return await tpt.activateCommandCenterView(tab);
     }
-    new Notice("Install or update Taxonomy Triage (v1.13.0+) to open the Researcher Suite Command Center.");
+    new Notice("Install or update Taxonomy Triage (v1.13.0+) to open the Aporia Atelier Command Center.");
     return null;
   }
 
@@ -3303,10 +5755,12 @@ class TaxonomyConstellationPlugin extends Plugin {
     await this.saveData(this.settings);
   }
 
-  async activateView() {
+  async activateView(sourceEl = null) {
+    const sourceDoc = (sourceEl && sourceEl.ownerDocument) || (typeof activeDocument !== "undefined" && activeDocument) || (typeof document !== "undefined" ? document : null);
     const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_CONSTELLATION);
     if (existing.length) {
       await this.app.workspace.revealLeaf(existing[0]);
+      focusRevealedTctLeaf(existing[0], sourceDoc, "Taxonomy Constellation");
       return existing[0].view;
     }
     const leaf = this.app.workspace.getLeaf("tab");
@@ -3388,6 +5842,123 @@ class TaxonomyConstellationPlugin extends Plugin {
     };
   }
 
+  isLocalLlmConfig(cfg) {
+    const prov = String((cfg && cfg.provider) || "").toLowerCase().trim();
+    if (prov === "ollama" || prov === "lmstudio") return true;
+    if (typeof Core.isLocalLLM === "function" && Core.isLocalLLM(cfg)) return true;
+    if (prov === "openai") {
+      const url = String((cfg && (cfg.baseURL || cfg.openaiBaseURL)) || "").trim();
+      if (/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:\/|$)/i.test(url)) return true;
+    }
+    return false;
+  }
+
+  async loadVaultIrbStoreFailClosed() {
+    const vault = this.app && this.app.vault;
+    if (!vault) return null;
+    const keyPath = normalizePath(TCT_IRB_KEY_PATH);
+    const rawAbstract = typeof vault.getAbstractFileByPath === "function"
+      ? vault.getAbstractFileByPath(keyPath)
+      : null;
+    const keyFile =
+      rawAbstract && typeof rawAbstract === "object" && (rawAbstract instanceof TFile || typeof rawAbstract.path === "string")
+        ? rawAbstract
+        : null;
+    const adapter = vault.adapter;
+    let existsViaAdapter = false;
+    if (!keyFile && adapter && typeof adapter.exists === "function") {
+      try {
+        existsViaAdapter = Boolean(await adapter.exists(keyPath));
+      } catch (err) {
+        throw new Error(
+          `IRB Pseudonym Shield fail-closed: could not inspect ${keyPath} (${err && err.message ? err.message : String(err)}). Cloud LLM request blocked.`
+        );
+      }
+    }
+    if (!keyFile && !existsViaAdapter) return null;
+
+    let rawText = "";
+    try {
+      if (keyFile && typeof vault.read === "function") {
+        rawText = await vault.read(keyFile);
+      } else if (adapter && typeof adapter.read === "function") {
+        rawText = await adapter.read(keyPath);
+      } else {
+        throw new Error("Vault reader unavailable for IRB key file.");
+      }
+    } catch (err) {
+      throw new Error(
+        `IRB Pseudonym Shield fail-closed: ${keyPath} exists but could not be read (${err && err.message ? err.message : String(err)}). Cloud LLM request blocked.`
+      );
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(String(rawText || ""));
+    } catch (err) {
+      throw new Error(
+        `IRB Pseudonym Shield fail-closed: ${keyPath} contains corrupt JSON (${err && err.message ? err.message : String(err)}). Cloud LLM request blocked.`
+      );
+    }
+    try {
+      return tctNormalizeIrbStore(parsed);
+    } catch (err) {
+      throw new Error(
+        `IRB Pseudonym Shield fail-closed: ${keyPath} is invalid (${err && err.message ? err.message : String(err)}). Cloud LLM request blocked.`
+      );
+    }
+  }
+
+  async scrubPromptForIrbIfCloud(promptObj, cfg) {
+    if (!promptObj || typeof promptObj !== "object") {
+      return { promptObj, replacements: 0, localBypass: false };
+    }
+    if (this.isLocalLlmConfig(cfg)) {
+      return { promptObj, replacements: 0, localBypass: true };
+    }
+    const g = typeof window !== "undefined" ? window : globalThis;
+    const reg = g && g.__researcherSuiteRegistry;
+    let scrubFn = null;
+    if (reg && typeof reg.scrubIrbText === "function") {
+      scrubFn = (s) => {
+        try {
+          const res = reg.scrubIrbText(s);
+          if (!res || typeof res.text !== "string") {
+            throw new Error("Registry IRB scrubber returned invalid output.");
+          }
+          return { text: res.text, replacements: Number(res.replacements) || 0 };
+        } catch (err) {
+          throw new Error(
+            `IRB Pseudonym Shield fail-closed: ${err && err.message ? err.message : String(err)}. Cloud LLM request blocked.`
+          );
+        }
+      };
+    } else {
+      const store = await this.loadVaultIrbStoreFailClosed();
+      if (store && store.enabled !== false && store.entries.length > 0) {
+        scrubFn = (s) => tctScrubTextWithStore(s, store);
+      }
+    }
+    if (!scrubFn) {
+      return { promptObj, replacements: 0, localBypass: false };
+    }
+    let total = 0;
+    const next = Object.assign({}, promptObj);
+    for (const field of ["system", "user", "jsonExample"]) {
+      if (typeof next[field] === "string" && next[field]) {
+        const res = scrubFn(next[field]);
+        next[field] = res.text;
+        total += res.replacements || 0;
+      }
+    }
+    return { promptObj: next, replacements: total, localBypass: false };
+  }
+
+  async callLlmWithIrbGuard(cfg, promptObj) {
+    const guarded = await this.scrubPromptForIrbIfCloud(promptObj, cfg);
+    return await Core.callLLM(cfg, guarded.promptObj, httpObsidian);
+  }
+
   // ── Scope Harvesting (Vault Markdown + ZotFlow openCursor + Zotero localhost:23119) ──
 
   async loadScopeIntoView(choice, view) {
@@ -3404,12 +5975,12 @@ class TaxonomyConstellationPlugin extends Plugin {
     }
     if (choice.kind === "pick-folder") {
       const folders = this.app.vault.getAllLoadedFiles().filter((f) => f instanceof TFolder);
-      new FolderSuggestModal(this.app, folders, (folder) => this.harvestFolderIntoView(folder.path, view)).open();
+      openTctModal(new FolderSuggestModal(this.app, folders, (folder) => this.harvestFolderIntoView(folder.path, view)), view && view.contentEl);
       return;
     }
     if (choice.kind === "multi-select") {
       const files = this.app.vault.getMarkdownFiles();
-      new MultiSelectNotesModal(this.app, files, (picked) => this.harvestFilesIntoView(picked, `${picked.length} Selected Notes`, view)).open();
+      openTctModal(new MultiSelectNotesModal(this.app, files, (picked) => this.harvestFilesIntoView(picked, `${picked.length} Selected Notes`, view)), view && view.contentEl);
       return;
     }
     if (choice.kind === "triage-report") {
@@ -3418,18 +5989,53 @@ class TaxonomyConstellationPlugin extends Plugin {
         new Notice("No _Triage_Reports/ files found in vault.");
         return;
       }
-      new MultiSelectNotesModal(this.app, reports, (picked) => this.harvestTriageReportsIntoView(picked, view)).open();
+      openTctModal(new MultiSelectNotesModal(this.app, reports, (picked) => this.harvestTriageReportsIntoView(picked, view)), view && view.contentEl);
       return;
     }
     if (choice.kind === "zotero-collection") {
+      const zdApi = this.getZoteroDeskApi();
+      if (zdApi) {
+        const zdCols = this.listZoteroDeskCollections(zdApi);
+        if (zdCols.length) {
+          const picker = new FuzzySuggestModal(this.app);
+          picker.getItems = () => zdCols;
+          picker.getItemText = (c) => `${c.name} (${c.count})`;
+          picker.onChooseItem = async (col) => {
+            const n = new Notice(`Harvesting Zotero Desk collection "${col.name}"...`, 0);
+            try {
+              const allRows = zdApi.getItems() || [];
+              const colRows = allRows.filter(
+                (r) => r && r.libraryScope === col.libraryScope && Array.isArray(r.collectionKeys) && r.collectionKeys.some((ck) => String(ck || "").toUpperCase() === col.key)
+              );
+              const zotItems = this.buildZoteroApiItemsFromDesk(zdApi, colRows);
+              const corpus = Core.harvestCorpus(
+                { zoteroItems: zotItems },
+                {
+                  taxonomy: this.resolveActiveTaxonomy(),
+                  scopeLabel: `Zotero: ${col.name}`,
+                  vaultName: this.app.vault.getName ? this.app.vault.getName() : "Vault",
+                  preferZotFlow: false,
+                }
+              );
+              view.loadCorpusBundle({ corpus, activeProfiles: this.resolveActiveProfiles() });
+            } catch (err) {
+              new Notice(`Zotero Desk harvest failed: ${err && err.message ? err.message : String(err)}`);
+            } finally {
+              n.hide();
+            }
+          };
+          openTctModal(picker, view && view.contentEl);
+          return;
+        }
+      }
       if (!this.settings.enableZoteroLocalApi) {
-        new Notice("Enable Zotero 7 Local API (http://localhost:23119) in Settings first.");
+        new Notice("Install/index Zotero Desk or enable Zotero 7 Local API (http://localhost:23119) in Settings first.");
         return;
       }
       try {
-        const cols = await fetchZoteroLocalCollections();
+        const cols = await fetchZoteroLocalCollections(this.app);
         if (!cols.length) {
-          new Notice("No Zotero collections returned from http://localhost:23119.");
+          new Notice(`No Zotero collections returned from ${resolveZoteroLocalApiBase(this.app)}.`);
           return;
         }
         const picker = new FuzzySuggestModal(this.app);
@@ -3438,7 +6044,7 @@ class TaxonomyConstellationPlugin extends Plugin {
         picker.onChooseItem = async (col) => {
           const n = new Notice(`Harvesting Zotero collection "${col.name}"...`, 0);
           try {
-            const zotItems = await fetchZoteroCollectionItemsWithChildren(col.key);
+            const zotItems = await fetchZoteroCollectionItemsWithChildren(col.key, this.app);
             const corpus = Core.harvestCorpus(
               { zoteroItems: zotItems },
               {
@@ -3455,7 +6061,7 @@ class TaxonomyConstellationPlugin extends Plugin {
             n.hide();
           }
         };
-        picker.open();
+        openTctModal(picker, view && view.contentEl);
       } catch (err) {
         new Notice(`Zotero 7 Local API (localhost:23119) unreachable: ${err && err.message ? err.message : String(err)}`);
       }
@@ -3467,9 +6073,20 @@ class TaxonomyConstellationPlugin extends Plugin {
   }
 
   async harvestFolderIntoView(folderPath, view) {
-    const prefix = folderPath ? `${folderPath.replace(/\/+$/, "")}/` : "";
+    const rawPath =
+      typeof folderPath === "string"
+        ? folderPath
+        : folderPath && typeof folderPath.path === "string"
+        ? folderPath.path
+        : "";
+    let targetView = view;
+    if (!targetView || typeof targetView.loadCorpusBundle !== "function") {
+      const leaf = await this.activateView();
+      targetView = leaf && leaf.view;
+    }
+    const prefix = rawPath ? `${rawPath.replace(/\/+$/, "")}/` : "";
     const files = this.app.vault.getMarkdownFiles().filter((f) => (!prefix ? true : f.path.startsWith(prefix)));
-    await this.harvestFilesIntoView(files, folderPath || "Vault Root", view);
+    await this.harvestFilesIntoView(files, rawPath || "Vault Root", targetView);
   }
 
   async harvestTriageReportsIntoView(reportFiles, view) {
@@ -3542,8 +6159,68 @@ class TaxonomyConstellationPlugin extends Plugin {
     await this.harvestFilesIntoView([...resolvedMap.values()], label, view, { extraProfiles });
   }
 
-  async harvestFilesIntoView(files, scopeLabel, view, { extraProfiles = [] } = {}) {
-    const notice = new Notice(`Harvesting epistemic atoms from ${files.length} notes...`, 0);
+  async findCodedVaultMarkdownFiles() {
+    if (!this.app || !this.app.vault || typeof this.app.vault.getMarkdownFiles !== "function") return [];
+    const outFolder = normalizePath(this.settings.outputFolder || "_Constellation_Exports");
+    const allFiles = this.app.vault.getMarkdownFiles();
+    const matched = [];
+    for (const f of allFiles) {
+      const p = String((f && f.path) || "");
+      if (
+        !p ||
+        p.startsWith("_Study_Chronicles/") ||
+        p.startsWith("_Demo/") ||
+        p.startsWith("_Taxonomy_Playground/") ||
+        p.startsWith(`${outFolder}/`) ||
+        p.endsWith(".excalidraw.md")
+      ) {
+        continue;
+      }
+      let isCoded = false;
+      if (this.app.metadataCache && typeof this.app.metadataCache.getFileCache === "function") {
+        const cache = this.app.metadataCache.getFileCache(f);
+        const fm = cache && cache.frontmatter;
+        if (fm && (fm.tpt_visual_book || fm.tzs_synced_at || fm.tct_cluster)) {
+          isCoded = true;
+        }
+        if (!isCoded && cache && Array.isArray(cache.tags) && cache.tags.some((t) => /^#(?:slot-|tnt-|code\/)/i.test(String(t && t.tag)))) {
+          isCoded = true;
+        }
+      }
+      if (!isCoded && typeof this.app.vault.cachedRead === "function") {
+        try {
+          const content = await this.app.vault.cachedRead(f);
+          if (
+            content &&
+            (
+              content.includes("[!tnt-") ||
+              content.includes("[!zotflow-") ||
+              content.includes("<mark") ||
+              content.includes("background-color:") ||
+              content.includes("text-decoration-color:") ||
+              content.includes("tpt_visual_book") ||
+              content.includes("tpt-batch-report-v1") ||
+              content.includes("data-annotation=") ||
+              content.includes("tzs_synced_at:") ||
+              content.includes("TNT_META_START")
+            )
+          ) {
+            isCoded = true;
+          }
+        } catch (_) {}
+      }
+      if (isCoded) matched.push(f);
+    }
+    return matched;
+  }
+
+  async harvestFilesIntoView(files, scopeLabel, view, { extraProfiles = [], notice: showReadyNotice = true, silentIfEmpty = false } = {}) {
+    if (!view || typeof view.loadCorpusBundle !== "function") {
+      const leaf = await this.activateView();
+      view = leaf && leaf.view;
+      if (!view || typeof view.loadCorpusBundle !== "function") return;
+    }
+    const notice = showReadyNotice ? new Notice(`Harvesting epistemic atoms from ${files.length} notes...`, 0) : null;
     try {
       const markdownNotes = [];
       const zotKeys = new Set();
@@ -3557,15 +6234,50 @@ class TaxonomyConstellationPlugin extends Plugin {
 
       for (const f of files) {
         const content = await this.app.vault.cachedRead(f);
-        if (!content || (!content.includes("[!tnt-") && !content.includes("[!zotflow-") && !content.includes("<mark") && !content.includes("background-color:") && !content.includes("text-decoration-color:") && !content.includes("tpt_visual_book") && !content.includes("tpt-batch-report-v1") && !content.includes("data-annotation="))) {
+        if (
+          !content ||
+          (
+            !content.includes("[!tnt-") &&
+            !content.includes("[!zotflow-") &&
+            !content.includes("<mark") &&
+            !content.includes("background-color:") &&
+            !content.includes("text-decoration-color:") &&
+            !content.includes("tpt_visual_book") &&
+            !content.includes("tpt-batch-report-v1") &&
+            !content.includes("data-annotation=") &&
+            !content.includes("tzs_synced_at:") &&
+            !content.includes("TNT_META_START")
+          )
+        ) {
           continue;
         }
         addZotKeysFromContent(content);
         markdownNotes.push({ path: f.path, content });
       }
 
+      let zoteroDeskItems = [];
+      const zdApi = this.getZoteroDeskApi();
+      if (zdApi && zotKeys.size > 0) {
+        try {
+          const matchedRows = [];
+          const seenRowIds = new Set();
+          for (const zk of zotKeys) {
+            const row = typeof zdApi.getItemByKey === "function" ? zdApi.getItemByKey(zk) : null;
+            if (row && !seenRowIds.has(row.id || `${row.libraryScope}:${row.key}`)) {
+              seenRowIds.add(row.id || `${row.libraryScope}:${row.key}`);
+              matchedRows.push(row);
+            }
+          }
+          if (matchedRows.length) {
+            zoteroDeskItems = this.buildZoteroApiItemsFromDesk(zdApi, matchedRows);
+          }
+        } catch (_) {
+          zoteroDeskItems = [];
+        }
+      }
+
       let zotflowRecords = null;
-      if (this.settings.enableZotFlowIdb && zotKeys.size > 0) {
+      if (!zoteroDeskItems.length && this.settings.enableZotFlowIdb && zotKeys.size > 0) {
         try {
           zotflowRecords = await readZotFlowIdbStreaming({ filterParentKeys: zotKeys });
         } catch (_) {
@@ -3574,17 +6286,24 @@ class TaxonomyConstellationPlugin extends Plugin {
       }
 
       const corpus = Core.harvestCorpus(
-        { markdownNotes, zotflowRecords },
+        {
+          markdownNotes,
+          zotflowRecords,
+          zoteroItems: zoteroDeskItems.length ? zoteroDeskItems : undefined,
+        },
         {
           taxonomy: this.resolveActiveTaxonomy(),
           scopeLabel,
           vaultName: this.app.vault.getName ? this.app.vault.getName() : "Vault",
-          preferZotFlow: Boolean(this.settings.preferZotFlowLinks && this.isZotFlowPluginInstalled()),
+          preferZotFlow: Boolean(!zdApi && this.settings.preferZotFlowLinks && this.isZotFlowPluginInstalled()),
         }
       );
 
       if (!corpus.sources.length) {
-        new Notice(`No taxonomy-coded passages found in "${scopeLabel}". Tip: click 🧪 Demo in Scope Picker to explore immediately.`);
+        if (!silentIfEmpty) {
+          view.loadCorpusBundle({ corpus, activeProfiles: this.resolveActiveProfiles() }, { notice: false });
+          new Notice(`No taxonomy-coded passages found in "${scopeLabel}". Switch scope or load Starter Demo from the canvas card.`);
+        }
         return;
       }
 
@@ -3597,9 +6316,9 @@ class TaxonomyConstellationPlugin extends Plugin {
       for (const p of extraProfiles || []) {
         if (p && p.id && !mergedProfiles.some((x) => x.id === p.id)) mergedProfiles.push(p);
       }
-      view.loadCorpusBundle({ corpus, offlineGraph: graph, activeProfiles: mergedProfiles });
+      view.loadCorpusBundle({ corpus, offlineGraph: graph, activeProfiles: mergedProfiles }, { notice: showReadyNotice });
     } finally {
-      notice.hide();
+      if (notice) notice.hide();
     }
   }
 
@@ -3663,7 +6382,7 @@ class TaxonomyConstellationPlugin extends Plugin {
     modal.modalEl?.addClass("tct-modal");
 
     const title = source?.title || atom?.citekey || "Starter Demo Paper";
-    contentEl.createEl("h3", { cls: "tct-demo-modal-title", text: `📄 Starter Demo Passage — ${title}` });
+    renderTctModalHeader(modal, `Starter Demo Passage — ${title}`, "Starter Demo");
 
     const noteBanner = contentEl.createDiv({ cls: "tct-demo-info-box" });
     noteBanner.createEl("strong", { text: "Bundled Synthetic Demo Paper (No Local Zotero PDF)" });
@@ -3700,13 +6419,188 @@ class TaxonomyConstellationPlugin extends Plugin {
       const scopeBtn = row.createEl("button", { cls: "tct-btn", text: "📂 Switch to Your Vault / Zotero Scope" });
       scopeBtn.addEventListener("click", () => {
         modal.close();
-        new ScopePickerModal(this.app, this, (choice) => this.loadScopeIntoView(choice, view)).open();
+        openTctModal(new ScopePickerModal(this.app, this, (choice) => this.loadScopeIntoView(choice, view)), view.contentEl);
       });
     }
     const closeBtn = row.createEl("button", { cls: "tct-btn", text: "Close" });
     closeBtn.addEventListener("click", () => modal.close());
 
-    modal.open();
+    openTctModal(modal, view && view.contentEl);
+  }
+
+  getZoteroDeskApi() {
+    if (this.settings && this.settings.useZoteroDesk === false) return null;
+    const g = typeof window !== "undefined" ? window : globalThis;
+    try {
+      const regApi = g?.__researcherSuiteRegistry?.getPlugin?.("taxonomy-zotero-sync");
+      if (regApi && Number(regApi.apiVersion) >= 1) return regApi;
+    } catch (_) {}
+    const directApi = this.app?.plugins?.plugins?.["taxonomy-zotero-sync"]?.api;
+    if (directApi && Number(directApi.apiVersion) >= 1) return directApi;
+    return null;
+  }
+
+  listZoteroDeskCollections(zdApi) {
+    if (!zdApi || typeof zdApi.getItems !== "function") return [];
+    const rows = zdApi.getItems() || [];
+    const byId = new Map();
+    for (const row of rows) {
+      if (!row) continue;
+      const scope = String(row.libraryScope || "users/0");
+      const libName = String(row.libraryName || scope);
+      const isGroup = scope.startsWith("groups/");
+      const colKeys = Array.isArray(row.collectionKeys) ? row.collectionKeys : [];
+      const colNames = Array.isArray(row.collectionNames) ? row.collectionNames : [];
+      for (let i = 0; i < colKeys.length; i++) {
+        const key = String(colKeys[i] || "").trim().toUpperCase();
+        if (!key) continue;
+        const colName = String(colNames[i] || key).trim();
+        const id = `${scope}:${key}`;
+        if (!byId.has(id)) {
+          byId.set(id, {
+            id,
+            key,
+            libraryScope: scope,
+            libraryName: libName,
+            name: isGroup ? `[${libName}] ${colName}` : colName,
+            count: 0,
+          });
+        }
+        byId.get(id).count += 1;
+      }
+    }
+    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  buildZoteroApiItemsFromDesk(zdApi, rows) {
+    if (!zdApi || !Array.isArray(rows) || !rows.length) return [];
+    const out = [];
+    const seen = new Set();
+    const pushRec = (rec) => {
+      if (!rec || !rec.data || !rec.data.key) return;
+      const libKey = `${rec.library?.type || "user"}:${rec.library?.id || 0}:${String(rec.data.key).toUpperCase()}`;
+      if (seen.has(libKey)) return;
+      seen.add(libKey);
+      out.push(rec);
+    };
+
+    for (const row of rows) {
+      if (!row || !row.key) continue;
+      const scope = String(row.libraryScope || "users/0");
+      const gMatch = /^groups\/(\d+)$/i.exec(scope);
+      const library = gMatch
+        ? { type: "group", id: Number(gMatch[1]) }
+        : { type: "user", id: 0 };
+      const parentKey = String(row.key).toUpperCase();
+      const rawCreators = String(row.creators || "").replace(/\bet\s+al\.?/i, "").trim();
+      const creators = rawCreators
+        ? rawCreators.split(/\s*(?:;|,|&|\band\b)\s*/i).map((n) => n.trim()).filter(Boolean).map((name) => ({ creatorType: "author", lastName: name }))
+        : [];
+      const extraParts = [];
+      if (row.extra) extraParts.push(String(row.extra));
+      if (row.citekey && !/citation\s*key\s*:/i.test(String(row.extra || ""))) {
+        extraParts.push(`Citation Key: ${row.citekey}`);
+      }
+      pushRec({
+        key: parentKey,
+        library,
+        data: {
+          key: parentKey,
+          itemType: row.itemType || "journalArticle",
+          title: row.title || parentKey,
+          creators,
+          date: row.date || row.year || "",
+          DOI: row.doi || "",
+          publicationTitle: row.publicationTitle || "",
+          extra: extraParts.join("\n"),
+          abstractNote: row.abstractNote || "",
+          tags: Array.isArray(row.tags) ? row.tags.map((t) => (typeof t === "string" ? { tag: t } : t)) : [],
+          collections: Array.isArray(row.collectionKeys) ? row.collectionKeys : [],
+          relations: row.relations && typeof row.relations === "object" ? row.relations : {},
+        },
+      });
+
+      const primaryAttKey = row.primaryPdf?.key ? String(row.primaryPdf.key).toUpperCase() : "";
+      if (primaryAttKey) {
+        pushRec({
+          key: primaryAttKey,
+          library,
+          data: {
+            key: primaryAttKey,
+            itemType: "attachment",
+            parentItem: parentKey,
+            contentType: "application/pdf",
+            filename: row.primaryPdf.filename || `${parentKey}.pdf`,
+            title: row.primaryPdf.title || row.primaryPdf.filename || "PDF",
+          },
+        });
+      }
+      if (Array.isArray(row.children)) {
+        for (const ch of row.children) {
+          if (!ch || !ch.key || ch.subType === "note" || ch.subType === "vault") continue;
+          if (ch.badge?.kind === "pdf") {
+            const ak = String(ch.key).toUpperCase();
+            pushRec({
+              key: ak,
+              library,
+              data: {
+                key: ak,
+                itemType: "attachment",
+                parentItem: parentKey,
+                contentType: "application/pdf",
+                filename: ch.filename || ch.label || `${ak}.pdf`,
+                title: ch.label || ch.filename || "PDF",
+              },
+            });
+          }
+        }
+      }
+
+      if (typeof zdApi.getAllNotes === "function") {
+        const notes = zdApi.getAllNotes({ parentItemId: `${scope}:${parentKey}` }) || [];
+        for (const n of notes) {
+          if (!n || !n.key) continue;
+          const nk = String(n.key).toUpperCase();
+          pushRec({
+            key: nk,
+            library,
+            data: {
+              key: nk,
+              itemType: "note",
+              parentItem: parentKey,
+              note: String(n.rawHtml || n.fullText || ""),
+              tags: Array.isArray(n.tags) ? n.tags.map((t) => (typeof t === "string" ? { tag: t } : t)) : [],
+            },
+          });
+        }
+      }
+
+      if (typeof zdApi.getAnnotationsForItem === "function") {
+        const anns = zdApi.getAnnotationsForItem(parentKey, scope) || [];
+        for (const a of anns) {
+          if (!a || !a.annotationKey) continue;
+          const ak = String(a.annotationKey).toUpperCase();
+          const attKey = a.attachmentKey ? String(a.attachmentKey).toUpperCase() : (primaryAttKey || parentKey);
+          pushRec({
+            key: ak,
+            library,
+            data: {
+              key: ak,
+              itemType: "annotation",
+              parentItem: attKey,
+              annotationType: a.annotationType || "highlight",
+              annotationText: a.text || "",
+              annotationComment: a.comment || "",
+              annotationColor: a.color || a.sourceColor || "#FFD400",
+              annotationPageLabel: a.pageLabel || "",
+              annotationPosition: a.position || null,
+              tags: Array.isArray(a.tags) ? a.tags.map((t) => (typeof t === "string" ? { tag: t } : t)) : [],
+            },
+          });
+        }
+      }
+    }
+    return out;
   }
 
   isZotFlowPluginInstalled() {
@@ -3767,12 +6661,13 @@ class TaxonomyConstellationPlugin extends Plugin {
 
   resolveBestPdfUri(atom, source = null) {
     if (!atom || !atom.backlinks) return "";
+    const zdActive = Boolean(this.getZoteroDeskApi());
     const zfInstalled = this.isZotFlowPluginInstalled();
     const zfUri = String(atom.backlinks.zotflowUri || "").trim();
     const zotUri = String(atom.backlinks.zoteroPdfUri || "").trim();
-    if (this.settings.preferZotFlowLinks && zfInstalled && zfUri) return zfUri;
+    if (!zdActive && this.settings.preferZotFlowLinks && zfInstalled && zfUri) return zfUri;
     if (zotUri) return zotUri;
-    if (zfUri) return zfInstalled ? zfUri : this.translateZotFlowUriToZotero(zfUri, atom, source);
+    if (zfUri) return (!zdActive && zfInstalled) ? zfUri : this.translateZotFlowUriToZotero(zfUri, atom, source);
     const fallbackAtt =
       source?.zotero?.attachmentKey ||
       (Array.isArray(source?.zotero?.pdfAttachmentKeys) ? source.zotero.pdfAttachmentKeys[0] : "") ||
@@ -3791,7 +6686,8 @@ class TaxonomyConstellationPlugin extends Plugin {
       return;
     }
     let finalUri = String(uri || "").trim();
-    if (/^obsidian:\/\/zotflow\b/i.test(finalUri) && !this.isZotFlowPluginInstalled()) {
+    const zdApi = this.getZoteroDeskApi();
+    if (/^obsidian:\/\/zotflow\b/i.test(finalUri) && (zdApi || !this.isZotFlowPluginInstalled())) {
       finalUri =
         opts?.atom?.backlinks?.zoteroPdfUri ||
         this.translateZotFlowUriToZotero(finalUri, opts?.atom, opts?.source);
@@ -3801,6 +6697,18 @@ class TaxonomyConstellationPlugin extends Plugin {
       }
     }
     const win = typeof window !== "undefined" ? window : null;
+    if (zdApi && typeof zdApi.openPdfInReaderTab === "function" && /^zotero:\/\/open-pdf\//i.test(finalUri)) {
+      return Promise.resolve(zdApi.openPdfInReaderTab(finalUri, "split-right"))
+        .then((ok) => {
+          if (ok) return true;
+          if (win && typeof win.open === "function") win.open(finalUri, "_blank");
+          return false;
+        })
+        .catch(() => {
+          if (win && typeof win.open === "function") win.open(finalUri, "_blank");
+          return false;
+        });
+    }
     if (win && typeof win.open === "function" && finalUri) win.open(finalUri, "_blank");
   }
 
@@ -3898,12 +6806,12 @@ class TaxonomyConstellationPlugin extends Plugin {
                 return;
               }
             }
-            new IndividualNotePickerModal(this.app, this, {
+            openTctModal(new IndividualNotePickerModal(this.app, this, {
               source,
               sourcePath: filePath,
               rawMarkdown: rawText,
               parsed,
-            }).open();
+            }));
             return;
           }
         }
@@ -3913,15 +6821,32 @@ class TaxonomyConstellationPlugin extends Plugin {
     await leaf.openFile(f);
   }
 
-  async openVaultPath(filePath) {
+  async openVaultPath(filePath, opts = {}) {
     let f = this.app.vault.getAbstractFileByPath(filePath);
     if (!(f instanceof TFile)) {
       const mat = await this.materializeDemoNoteIfNeeded(filePath);
       f = mat.file;
     }
     if (f instanceof TFile) {
-      const leaf = this.app.workspace.getLeaf("tab");
+      const wantWin = Boolean(opts && opts.newWindow);
+      let leaf = null;
+      let fellBackToTab = false;
+      if (wantWin) {
+        if (Platform && Platform.isMobileApp) {
+          fellBackToTab = true;
+        } else {
+          try {
+            leaf = this.app.workspace.getLeaf("window");
+          } catch (_) {
+            fellBackToTab = true;
+          }
+        }
+      }
+      if (!leaf) leaf = this.app.workspace.getLeaf("tab");
       await leaf.openFile(f);
+      if (fellBackToTab) {
+        new Notice("Pop-out windows are unavailable on Mobile — opened in a new tab instead.");
+      }
     } else {
       new Notice(`File not found in vault: ${filePath}`);
     }
@@ -4000,14 +6925,14 @@ class TaxonomyConstellationPlugin extends Plugin {
     new Notice(total > 0 ? `Persisted ${total} ^tct-xxxxxx block anchor(s) cleanly.` : "All selected passages already carry persisted ^block anchors.");
   }
 
-  async insertDialecticalPairInActiveNote(edge, corpus) {
+  async insertDialecticalPairInActiveNote(edge, corpus, sourceEl = null) {
     const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
     const md = Core.formatDialecticalPairCalloutMD(edge, corpus);
     if (mdView && mdView.editor && typeof mdView.editor.replaceSelection === "function") {
       mdView.editor.replaceSelection(`\n${md}\n`);
       new Notice("Inserted Dialectical Pair Callout with dual back-links.");
     } else {
-      await this.copyToClipboard(md);
+      await this.copyToClipboard(md, sourceEl);
       new Notice("No active Markdown editor — copied Dialectical Pair Callout to clipboard.");
     }
   }
@@ -4115,10 +7040,17 @@ class TaxonomyConstellationPlugin extends Plugin {
     }
   }
 
-  async copyToClipboard(text) {
-    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-      await navigator.clipboard.writeText(text);
+  async copyToClipboard(text, sourceEl = null) {
+    if (PipelineGuideUI && typeof PipelineGuideUI.copyTextInHostWindow === "function") {
+      return await PipelineGuideUI.copyTextInHostWindow(sourceEl || getDoc(sourceEl), text);
     }
+    const doc = getDoc(sourceEl);
+    const win = (doc && doc.defaultView) || (typeof window !== "undefined" ? window : null);
+    if (win && win.navigator && win.navigator.clipboard && typeof win.navigator.clipboard.writeText === "function") {
+      await win.navigator.clipboard.writeText(String(text == null ? "" : text));
+      return true;
+    }
+    return false;
   }
 
   // ── M3 Cross-Corpus Exporters (Vault File Writers w/ Manual-Edit Guard) ───
@@ -4179,16 +7111,72 @@ class TaxonomyConstellationPlugin extends Plugin {
     return String(state?.corpus?.scopeLabel || "Corpus").replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_").slice(0, 48);
   }
 
+  async getFailClosedIrbExportScrubber() {
+    const store = await this.loadVaultIrbStoreFailClosed();
+    const g = typeof window !== "undefined" ? window : globalThis;
+    const reg = g && g.__researcherSuiteRegistry;
+    const hasReg = Boolean(reg && typeof reg.scrubIrbText === "function");
+    const hasStore = Boolean(store && store.enabled !== false && Array.isArray(store.entries) && store.entries.length > 0);
+    if (!hasReg && !hasStore) return null;
+    const scrubStr = (val) => {
+      if (typeof val !== "string" || !val) return val;
+      let out = val;
+      if (hasStore) {
+        const sr = tctScrubTextWithStore(out, store);
+        if (sr && typeof sr.text === "string") out = sr.text;
+      }
+      if (hasReg) {
+        const rr = reg.scrubIrbText(out);
+        if (typeof rr === "string") out = rr;
+        else if (rr && typeof rr.text === "string") out = rr.text;
+      }
+      return out;
+    };
+    const deepScrub = (node, seen = new WeakMap()) => {
+      if (typeof node === "string") return scrubStr(node);
+      if (!node || typeof node !== "object") return node;
+      if (seen.has(node)) return seen.get(node);
+      if (Array.isArray(node)) {
+        const arr = [];
+        seen.set(node, arr);
+        for (let i = 0; i < node.length; i++) arr.push(deepScrub(node[i], seen));
+        return arr;
+      }
+      if (node instanceof Set) {
+        const s = new Set();
+        seen.set(node, s);
+        for (const v of node) s.add(deepScrub(v, seen));
+        return s;
+      }
+      if (node instanceof Map) {
+        const m = new Map();
+        seen.set(node, m);
+        for (const [k, v] of node.entries()) m.set(typeof k === "string" ? scrubStr(k) : k, deepScrub(v, seen));
+        return m;
+      }
+      const proto = Object.getPrototypeOf(node);
+      if (proto !== Object.prototype && proto !== null) return node;
+      const copy = {};
+      seen.set(node, copy);
+      for (const [k, v] of Object.entries(node)) copy[k] = deepScrub(v, seen);
+      return copy;
+    };
+    return { scrubStr, deepScrub };
+  }
+
   async exportPanoramicMural(state, format, themeOverride = "") {
     const folder = normalizePath(this.settings.outputFolder || "_Constellation_Exports");
     await this.ensureFolder(folder);
-    const slug = this.safeScopeSlug(state);
+    const scrubber = await this.getFailClosedIrbExportScrubber();
+    const effState = scrubber ? scrubber.deepScrub(state) : state;
+    const slug = this.safeScopeSlug(effState);
     const theme = this.resolveExportTheme(themeOverride);
-    const vaultName = this.app.vault.getName ? this.app.vault.getName() : "Vault";
-    const opts = { theme, mode: state.mode, obsidianVaultName: vaultName };
+    const rawVaultName = this.app.vault.getName ? this.app.vault.getName() : "Vault";
+    const vaultName = scrubber ? scrubber.scrubStr(rawVaultName) : rawVaultName;
+    const opts = { theme, mode: effState.mode, obsidianVaultName: vaultName };
 
     if (format === "excalidraw") {
-      const out = Core.renderConstellationMuralExcalidraw(state, opts);
+      const out = Core.renderConstellationMuralExcalidraw(effState, opts);
       let target = normalizePath(`${folder}/Constellation_Mural_${slug}.excalidraw.md`);
       const existing = this.app.vault.getAbstractFileByPath(target);
       if (existing instanceof TFile) {
@@ -4199,18 +7187,18 @@ class TaxonomyConstellationPlugin extends Plugin {
           new Notice("Preserved your hand-edited mural — saving fresh sibling canvas.");
         }
       }
-      await this.writeOrOverwriteText(target, out.markdown);
+      await this.writeOrOverwriteText(target, scrubber ? scrubber.scrubStr(out.markdown) : out.markdown);
       new Notice(`Exported Panoramic Mural (.excalidraw.md): ${target}`);
       return target;
     }
     if (format === "svg") {
-      const out = Core.renderConstellationMuralSVG(state, opts);
+      const out = Core.renderConstellationMuralSVG(effState, opts);
       const target = normalizePath(`${folder}/Constellation_Mural_${slug}.svg`);
-      await this.writeOrOverwriteText(target, out.svg);
+      await this.writeOrOverwriteText(target, scrubber ? scrubber.scrubStr(out.svg) : out.svg);
       new Notice(`Exported Pure-Vector Mural (.svg): ${target}`);
       return target;
     }
-    const out = Core.renderConstellationMuralPDF(state, opts);
+    const out = Core.renderConstellationMuralPDF(effState, opts);
     const target = normalizePath(`${folder}/Constellation_Mural_${slug}.pdf`);
     await this.writeOrOverwriteBinary(target, out.bytes);
     new Notice(`Exported Vector Mural (.pdf, ${out.linkCount} clickable links): ${target}`);
@@ -4220,8 +7208,11 @@ class TaxonomyConstellationPlugin extends Plugin {
   async exportSynthesisReportMarkdown(state) {
     const folder = normalizePath(this.settings.outputFolder || "_Constellation_Exports");
     await this.ensureFolder(folder);
-    const slug = this.safeScopeSlug(state);
-    const md = Core.formatSynthesisReportMD(state);
+    const scrubber = await this.getFailClosedIrbExportScrubber();
+    const effState = scrubber ? scrubber.deepScrub(state) : state;
+    const slug = this.safeScopeSlug(effState);
+    const rawMd = Core.formatSynthesisReportMD(effState);
+    const md = scrubber ? scrubber.scrubStr(rawMd) : rawMd;
     const target = normalizePath(`${folder}/Constellation_Synthesis_${slug}.md`);
     await this.writeOrOverwriteText(target, md);
     new Notice(`Exported Synthesis Report: ${target}`);
@@ -4231,14 +7222,18 @@ class TaxonomyConstellationPlugin extends Plugin {
   async exportMatrixAndBase(state) {
     const folder = normalizePath(this.settings.outputFolder || "_Constellation_Exports");
     await this.ensureFolder(folder);
-    const slug = this.safeScopeSlug(state);
-    const csv = Core.exportCorpusMatrixCSV(state);
+    const scrubber = await this.getFailClosedIrbExportScrubber();
+    const effState = scrubber ? scrubber.deepScrub(state) : state;
+    const slug = this.safeScopeSlug(effState);
+    const rawCsv = Core.exportCorpusMatrixCSV(effState);
+    const csv = scrubber ? scrubber.scrubStr(rawCsv) : rawCsv;
     const csvPath = normalizePath(`${folder}/Constellation_Matrix_${slug}.csv`);
     await this.writeOrOverwriteText(csvPath, csv);
 
-    const firstNotePath = state.corpus?.sources?.[0]?.obsidian?.primaryNotePath || "";
+    const firstNotePath = effState.corpus?.sources?.[0]?.obsidian?.primaryNotePath || "";
     const scopeFolder = firstNotePath.includes("/") ? firstNotePath.slice(0, firstNotePath.lastIndexOf("/")) : "";
-    const baseYaml = Core.exportObsidianBaseYAML({ scopeFolder, scopeName: state.corpus?.scopeLabel || "Corpus" });
+    const rawBaseYaml = Core.exportObsidianBaseYAML({ scopeFolder, scopeName: effState.corpus?.scopeLabel || "Corpus" });
+    const baseYaml = scrubber ? scrubber.scrubStr(rawBaseYaml) : rawBaseYaml;
     const basePath = normalizePath(`${folder}/Constellation_Base_${slug}.base`);
     await this.writeOrOverwriteText(basePath, baseYaml);
     new Notice(`Exported Living .base + CSV Matrix to ${folder}/`);
@@ -4260,6 +7255,103 @@ class TaxonomyConstellationPlugin extends Plugin {
       }
     } catch (_) {}
     return null;
+  }
+
+  async exportParadigmTimelineSvg(state) {
+    const outFolder = normalizePath(String(this.settings.outputFolder || "_Constellation_Exports").trim() || "_Constellation_Exports");
+    await this.ensureFolder(outFolder);
+    const scrubber = await this.getFailClosedIrbExportScrubber();
+    const effState = scrubber ? scrubber.deepScrub(state) : state;
+    const theme = getTctUiTheme();
+    const rawSvg = Core.renderParadigmTimelineSVG(effState.corpus, effState.offlineGraph, { theme });
+    const svg = scrubber ? scrubber.scrubStr(rawSvg) : rawSvg;
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const targetPath = normalizePath(`${outFolder}/Paradigm_Timeline_${dateStr}.svg`);
+    const existing = this.app.vault.getAbstractFileByPath(targetPath);
+    if (existing instanceof TFile) await this.app.vault.modify(existing, svg);
+    else await this.app.vault.create(targetPath, svg);
+    new Notice(`Saved Paradigm-Shift Timeline SVG: ${targetPath}`);
+    return targetPath;
+  }
+
+  async runOpenAlexSnowball(corpus, onProgress) {
+    const seeds = Core.extractSeedWorksForSnowball(corpus).filter((s) => Boolean(s.doi)).slice(0, 8);
+    const fetchedRecords = [];
+    for (let i = 0; i < seeds.length; i++) {
+      const seed = seeds[i];
+      if (typeof onProgress === "function") onProgress(`Fetching seed ${i + 1}/${seeds.length}: ${seed.doi}…`);
+      const urls = Core.buildOpenAlexSnowballUrls(seed.doi);
+      try {
+        const wRes = await requestUrl({ url: urls.workUrl, method: "GET" });
+        const work = wRes && wRes.json;
+        if (work && Array.isArray(work.referenced_works) && work.referenced_works.length) {
+          const refUrl = urls.batchRefUrl(work.referenced_works.slice(0, 20));
+          if (refUrl) {
+            const bRes = await requestUrl({ url: refUrl, method: "GET" });
+            for (const item of (bRes && bRes.json && bRes.json.results) || []) {
+              fetchedRecords.push({
+                id: item.id,
+                title: item.title || "",
+                authors: ((item.authorships || []).map((a) => a.author && a.author.display_name).filter(Boolean).slice(0, 3).join(", ")) || "Unknown",
+                year: item.publication_year || null,
+                doi: item.doi || "",
+                citedByCount: item.cited_by_count || 0,
+                oaPdfUrl: (item.open_access && item.open_access.oa_url) || "",
+                direction: "backward",
+                seedId: seed.sourceId,
+              });
+            }
+          }
+        }
+        const fRes = await requestUrl({ url: urls.forwardUrl, method: "GET" });
+        for (const item of (fRes && fRes.json && fRes.json.results) || []) {
+          fetchedRecords.push({
+            id: item.id,
+            title: item.title || "",
+            authors: ((item.authorships || []).map((a) => a.author && a.author.display_name).filter(Boolean).slice(0, 3).join(", ")) || "Unknown",
+            year: item.publication_year || null,
+            doi: item.doi || "",
+            citedByCount: item.cited_by_count || 0,
+            oaPdfUrl: (item.open_access && item.open_access.oa_url) || "",
+            direction: "forward",
+            seedId: seed.sourceId,
+          });
+        }
+      } catch (e) {
+        console.debug("[taxonomy-constellation] snowball seed skipped:", seed.doi, e);
+      }
+    }
+    return Core.computeMissingPillarCandidates(Core.extractSeedWorksForSnowball(corpus), fetchedRecords);
+  }
+
+  async savePrismaTarcisLog(snowballResult, scopeName) {
+    const outFolder = normalizePath(String(this.settings.outputFolder || "_Constellation_Exports").trim() || "_Constellation_Exports");
+    await this.ensureFolder(outFolder);
+    const md = Core.formatPrismaTarcisLogMD(snowballResult, { scopeName });
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const targetPath = normalizePath(`${outFolder}/PRISMA_TARCiS_Snowball_${dateStr}.md`);
+    const existing = this.app.vault.getAbstractFileByPath(targetPath);
+    if (existing instanceof TFile) await this.app.vault.modify(existing, md);
+    else await this.app.vault.create(targetPath, md);
+    new Notice(`Saved PRISMA 2020 + TARCiS log: ${targetPath}`);
+  }
+
+  async openOrCreateSynthesisMatrixBase() {
+    const outFolder = normalizePath(String(this.settings.outputFolder || "_Constellation_Exports").trim() || "_Constellation_Exports");
+    await this.ensureFolder(outFolder);
+    const targetPath = normalizePath(`${outFolder}/Synthesis_Matrix.base`);
+    let file = this.app.vault.getAbstractFileByPath(targetPath);
+    if (!(file instanceof TFile)) {
+      const activeFile = this.app.workspace.getActiveFile && this.app.workspace.getActiveFile();
+      const scopeFolder = activeFile && activeFile.parent && activeFile.parent.path && activeFile.parent.path !== "/"
+        ? activeFile.parent.path
+        : "";
+      const yaml = Core.exportObsidianBaseYAML({ scopeFolder, scopeName: scopeFolder || "Vault Corpus" });
+      file = await this.app.vault.create(targetPath, yaml);
+    }
+    const leaf = this.app.workspace.getLeaf("tab");
+    await leaf.openFile(file);
+    return file;
   }
 
   async hydrateBaseFrontmatterProperties(state) {
@@ -4295,8 +7387,11 @@ class TaxonomyConstellationPlugin extends Plugin {
   async exportStandaloneAdvisorBrief(state) {
     const folder = normalizePath(this.settings.outputFolder || "_Constellation_Exports");
     await this.ensureFolder(folder);
-    const slug = this.safeScopeSlug(state);
-    const html = Core.renderStandaloneAdvisorBriefHTML(state);
+    const scrubber = await this.getFailClosedIrbExportScrubber();
+    const effState = scrubber ? scrubber.deepScrub(state) : state;
+    const slug = this.safeScopeSlug(effState);
+    const rawHtml = Core.renderStandaloneAdvisorBriefHTML(effState);
+    const html = scrubber ? scrubber.scrubStr(rawHtml) : rawHtml;
     const target = normalizePath(`${folder}/Constellation_Advisor_Brief_${slug}.html`);
     await this.writeOrOverwriteText(target, html);
     new Notice(`Exported Standalone Interactive HTML Advisor Brief: ${target}`);
@@ -4356,11 +7451,13 @@ class TaxonomyConstellationPlugin extends Plugin {
       targetEl ||
       (doc && typeof doc.querySelector === "function" ? doc.querySelector(".tct-suite-strip") : null);
     if (!el || !el.classList) return;
-    el.classList.remove("is-prismatic-shimmer");
-    el.classList.add("is-prismatic-shimmer");
+    el.classList.remove("tct-is-prismatic-shimmer");
+    el.classList.add("tct-is-prismatic-shimmer");
     if (typeof setTimeout === "function") {
-      setTimeout(() => {
-        try { el.classList.remove("is-prismatic-shimmer"); } catch (_) {}
+      if (this._shimmerTimer) clearTimeout(this._shimmerTimer);
+      this._shimmerTimer = setTimeout(() => {
+        this._shimmerTimer = null;
+        try { el.classList.remove("tct-is-prismatic-shimmer"); } catch (_) {}
       }, 1550);
     }
   }
@@ -4376,7 +7473,7 @@ class TaxonomyConstellationPlugin extends Plugin {
       new Notice(
         wasUnlocked
           ? "✨ Epoché! Atelier Collector Mural Themes active (1890s Cyanotype · Illuminated Parchment · Swiss Bauhaus · Obsidian Synthwave)."
-          : "✨ Epoché! Unlocked 4 Atelier Collector Panoramic Mural Themes across the Researcher Suite!",
+          : "✨ Epoché! Unlocked 4 Atelier Collector Panoramic Mural Themes across Aporia Atelier!",
         5500
       );
     }
@@ -4415,9 +7512,9 @@ class TaxonomyConstellationPlugin extends Plugin {
     return pool[0];
   }
 
-  openDisciplinePresetsModal(onComplete = null) {
+  openDisciplinePresetsModal(onComplete = null, sourceEl = null) {
     const modal = new ConstellationDisciplinePresetModal(this.app, this, { onComplete });
-    modal.open();
+    openTctModal(modal, sourceEl);
     return modal;
   }
 
@@ -4573,6 +7670,7 @@ class TaxonomyConstellationPlugin extends Plugin {
 
   getSuiteHealthStatus() {
     const plugins = (this.app && this.app.plugins && this.app.plugins.plugins) || {};
+    const zdPlugin = plugins["taxonomy-zotero-sync"] || null;
     const bridgePlugin =
       plugins["obsidian-zotlit-zotflow-bridge"] ||
       plugins["zotlit-zotflow-bridge"] ||
@@ -4589,12 +7687,14 @@ class TaxonomyConstellationPlugin extends Plugin {
     const companions = [
       {
         id: "bridge",
-        label: "Bridge",
-        active: Boolean(bridgePlugin),
-        version: bridgePlugin?.manifest?.version || "",
-        tooltip: bridgePlugin
+        label: zdPlugin ? "Zotero Desk" : "Bridge",
+        active: Boolean(zdPlugin || bridgePlugin),
+        version: zdPlugin?.manifest?.version || bridgePlugin?.manifest?.version || "",
+        tooltip: zdPlugin
+          ? "Zotero Desk Layer 0 active (in-tab PDF reader, Personal & Group sync, annotation search)"
+          : bridgePlugin
           ? "Zotero ⇄ Obsidian literature bridge active"
-          : "Optional: Zotero Local API sync (legacy ZotLit + ZotFlow Bridge supported)",
+          : "Optional: Zotero Desk Layer 0 (legacy ZotLit + ZotFlow Bridge supported)",
       },
       {
         id: "notetaker",
@@ -4618,7 +7718,7 @@ class TaxonomyConstellationPlugin extends Plugin {
         id: "constellation",
         label: "Constellation",
         active: true,
-        version: this.manifest?.version || "1.7.0",
+        version: this.manifest?.version || "1.12.0",
         tooltip: "Taxonomy Constellation active (cross-corpus Louvain clusters, Swanson A-B-C bridges & 5-Zone Murals)",
       },
       {
@@ -4677,7 +7777,7 @@ class TaxonomyConstellationPlugin extends Plugin {
       "  - cc-by-sandbox",
       "---",
       "",
-      "# 🧪 60-Second Researcher Suite Playground (CC-BY 4.0 Sandbox)",
+      "# 🧪 60-Second Aporia Atelier Playground (CC-BY 4.0 Sandbox)",
       "",
       "> [!tip]+ Try Every Feature Right Here in 60 Seconds (Zero Downloads Required)",
       "> 1. **10s — Manual Palette (`Alt+1..9`):** Select any sentence in **Section 1** below to code with your 9-slot semantic palette.",
@@ -4699,7 +7799,7 @@ class TaxonomyConstellationPlugin extends Plugin {
       "",
     ].join("\n");
     await this.ensureFolder("_Taxonomy_Playground");
-    const target = normalizePath("_Taxonomy_Playground/60-Second Researcher Suite Playground.md");
+    const target = normalizePath("_Taxonomy_Playground/60-Second Aporia Atelier Playground.md");
     await this.writeOrOverwriteText(target, md);
     await this.openVaultPath(target);
     new Notice("🧪 Opened 60-Second Live Playground — try Alt+1..9, ✨ Zing, Constellation, or Alt+Shift+E!");

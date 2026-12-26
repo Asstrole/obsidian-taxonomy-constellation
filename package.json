@@ -1,14 +1,21 @@
 {
   "name": "obsidian-taxonomy-constellation",
-  "version": "1.7.0",
-  "description": "Layer 3 of the Researcher Suite: cross-corpus epistemic synthesis, offline graph discovery, Swanson A-B-C bridges, Gap-to-Finding matchmaker, and Panoramic Murals.",
+  "version": "1.12.0",
+  "description": "Cross-corpus epistemic synthesis & discovery: offline TF-IDF/Louvain graph, Swanson A-B-C bridges, Gap-to-Finding matchmaker, UV Blacklight, Panoramic Murals (.excalidraw.md/.svg/.pdf), .base/.csv, Advisor HTML & optional BYOK/Ollama.",
   "main": "main.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Asstrole/obsidian-taxonomy-constellation.git"
+  },
   "scripts": {
     "build": "node build.mjs",
-    "check": "node --check src/core/visual-book-core.js && node --check src/core/constellation-core.js && node --check src/main.js",
+    "check": "node --check src/core/visual-book-core.js && node --check src/core/constellation-core.js && node --check src/core/tag-tree-core.js && node --check src/main.js",
     "test": "node --test test/*.test.js",
     "pii": "node scripts/pii-gate.mjs"
   },
   "author": "Asstrole",
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
 }

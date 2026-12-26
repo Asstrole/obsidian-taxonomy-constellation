@@ -1,22 +1,71 @@
-# Taxonomy Constellation for Obsidian (`v1.7.0`)
+<div align="center">
 
-**Layer 3 of the Asstrole Researcher Suite**: a local-first, verbatim-grounded **cross-corpus epistemic synthesis and blind-spot discovery engine** for Obsidian (`Desktop + Mobile`, `isDesktopOnly: false`), powered by a zero-dependency pure-JavaScript core (`src/core/constellation-core.js`) shared with canonical `visual-book-core.js`.
+<img src="docs/aporia-atelier-pill.svg" width="308" alt="Aporia Atelier">
+<br>
+<img src="docs/aporia-atelier-orb.svg" width="140" alt="Aporia Atelier Emblem (Beta)">
+<br>
+<img src="docs/release-date-badge.svg" height="26" alt="Public Beta Release · December 25, 2026">
+
+<h1>Taxonomy Constellation</h1>
+
+<img src="docs/layer-badge.svg" height="26" alt="L3 · SYNTHESIS">
+
+<p><strong>Layer 3 · Cross-Corpus Synthesis Suite Plugin for Aporia Atelier</strong><br>
+<sub>Obsidian (Desktop &amp; Mobile) · <code>v1.12.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/zotero-taxonomy-constellation">Zotero 7–10 Edition</a></sub></p>
+
+<p><sub><a href="https://github.com/Asstrole/obsidian-taxonomy-zotero-sync">L0 · Zotero Desk</a> · <a href="https://github.com/Asstrole/zotero-library-sentinel">L0 · Sentinel</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-notetaker">L1 · Note-Taker</a> · <a href="https://github.com/Asstrole/obsidian-qualitative-studio">L1.5 · Qualitative</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-triage">L2 · Triage</a> · <strong>L3 · Constellation</strong> · <a href="https://github.com/Asstrole/obsidian-evidence-loom">L3.5 · Loom</a> · <a href="https://github.com/Asstrole/obsidian-citation-provenance">L4 · Provenance</a> · <a href="https://github.com/Asstrole/obsidian-atelier-organon">L5 · Organon</a> · <a href="https://github.com/Asstrole/obsidian-vault-fleet-sync">Fleet Sync</a> · <a href="https://github.com/Asstrole/aporia-atelier-mcp">MCP</a></sub></p>
+
+<p><sub><strong>Jump to:</strong> <a href="#whats-new-in-v1120">What's New</a> · <a href="#installation">Install</a> · <a href="#3-minute-worked-walkthrough-zero-config-starter-demo">60s Demo &amp; Quick Start</a> · <a href="#network--privacy-disclosure">Privacy &amp; Security</a> · <a href="TESTING.md">Testing &amp; Status</a> · <a href="#citing-in-academic-work-apa-7th--bibtex">Cite (APA 7)</a> · <a href="CHANGELOG.md">Changelog</a></sub></p>
+
+</div>
+
+<!-- AA_BETA_CALLOUTS_START -->
+<table>
+  <tr>
+    <td width="86" align="center" valign="middle"><img src="docs/bento-beta-alert.svg" width="72" alt="Beta Alert"></td>
+    <td valign="middle"><strong>ALERT:</strong> This software is in <strong>Public Beta</strong>. Core workflows are feature-complete and heavily tested, though rough edges may remain: back up your vault and Zotero library first, and press <code>F4</code> (<strong>Organon Suite Doctor</strong>) or use the built-in reporting tools to file PII-scrubbed feedback effortlessly.</td>
+  </tr>
+  <tr>
+    <td width="86" align="center" valign="middle"><img src="docs/bento-suite-install.svg" width="72" alt="Suite Quick Install"></td>
+    <td valign="middle"><strong>NOTE:</strong> Bootstrap <strong>Vault Fleet Sync</strong> or <strong>Taxonomy Triage</strong> via <strong>BRAT</strong> (or a GitHub Release <code>.xpi</code> / <code>.zip</code>), then copy companion BRAT slugs in 1 click (or download Zotero <code>.xpi</code> releases) from <strong>Vault Fleet Sync</strong> or <strong>Taxonomy Triage&#39;s Command Center (Cockpit Tab)</strong>. Suggestions and feedback are encouraged for future updates.</td>
+  </tr>
+</table>
+<!-- AA_BETA_CALLOUTS_END -->
+
+**Layer 3 of the Aporia Atelier Suite**: a local-first, verbatim-grounded **cross-corpus epistemic synthesis and blind-spot discovery engine** for Obsidian (`Desktop + Mobile`, `isDesktopOnly: false`), powered by a zero-dependency pure-JavaScript core (`src/core/constellation-core.js`) shared with canonical `visual-book-core.js`.
 
 ![Taxonomy Constellation Interactive Canvas & Dual-Quote Provenance Drawer](docs/constellation-preview.svg)
 
-![Researcher Suite 4-Layer Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
+![Aporia Atelier Full-Suite Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
 
 ---
+
+### What's New in v1.12.0
+
+- **Zero-Config Native *Zotero Desk* (`tzs-dot`) Harvesting & Auto-Activate View Guard (`constellation-core.js`):** Harvests `<span class="tzs-dot">` literature-note bullets directly into epistemic atoms (`originsMerged: ["obsidian-zotero-desk"]`) alongside `zotero-group-id` metadata and `[Gloss]` preservation, while cleanly activating the Constellation view whenever launched from Radar or Tag Tree.
+- **Nested Tag Tree Explorer (`tag-tree-core.js`):** Browse `/` and `::` hierarchies across Vault notes, `#subcode` chips, and Zotero Desk items (`All` / `Nested` / `ANY (OR)` / `ALL (AND)` / `Expand` / `Collapse`) and map filtered slices straight into Constellation in one click.
+- **`📜 L3 Study Chronicle` Telemetry, `L3` Share Kit Cart Staging & Wrong-File Guards:** Records Louvain clusters, Swanson A-B-C structural bridges, Gap→Finding closures, and Reviewer #2 scores into the `L0 → L5` Study Chronicle, provides 1-click **`+ Share Cart`** staging for 5-Zone Murals and synthesis reports into 6-folder Colleague Share Kits (`/06_Study_Chronicle/`), guards objective/pack imports against mismatched files, and binds **`F4` Organon Suite Doctor**.
+- **Compact Single-Row Workspace, Interactive `L3 · SYNTHESIS` Stage Pill & 7-Metric Reviewer #2:** Consolidated the top brand bar with clickable `L3 SYNTHESIS` pipeline guide pill, purple `?` guide, **Library Sentinel** emerald shield launcher, and the full 7-metric Reviewer #2 corpus rigor audit (including Layer 4 retraction/concern shield).
+
+![Nested Tag Tree Explorer — Hierarchical / and :: Tag Filtering](docs/tag-tree-explorer.png)
 
 ## Why Taxonomy Constellation?
 
 Standard similarity and embedding tools collapse a paper's **Findings**, **Methods**, **Knowledge Gaps**, **Ethical Critiques**, and **Background Literature Review** into a single flat bag of words. Two papers reporting opposite empirical outcomes on the same construct score "94% similar" while hiding the contradiction, and exact PDF page provenance disappears.
 
-Because the Researcher Suite codes passages across a **9-slot semantic taxonomy** (<span style="color: #FFD400;">●</span> Directives · <span style="color: #F19837;">●</span> Ethics/Tensions · <span style="color: #FF6666;">●</span> Imperatives · <span style="color: #5FB236;">●</span> Findings · <span style="color: #2EA8E5;">●</span> Frameworks · <span style="color: #9956BE;">●</span> Methods · <span style="color: #E56EEE;">●</span> Knowledge Gaps · <span style="color: #7E8386;">●</span> Archival Context · <span style="color: #FFFFFF;">●</span> Standout Emphasis), **Taxonomy Constellation** computes typed epistemic relationships that flat cosine embeddings miss, starting **100% offline in `< 60 ms` with zero API cost**.
+Because Aporia Atelier codes passages across a **9-slot semantic taxonomy** (<span style="color: #FFD400;">●</span> Directives · <span style="color: #F19837;">●</span> Ethics/Tensions · <span style="color: #FF6666;">●</span> Imperatives · <span style="color: #5FB236;">●</span> Findings · <span style="color: #2EA8E5;">●</span> Frameworks · <span style="color: #9956BE;">●</span> Methods · <span style="color: #E56EEE;">●</span> Knowledge Gaps · <span style="color: #7E8386;">●</span> Archival Context · <span style="color: #FFFFFF;">●</span> Standout Emphasis), **Taxonomy Constellation** computes typed epistemic relationships that flat cosine embeddings miss, starting **100% offline in `< 60 ms` with zero API cost**.
 
 ![Epistemic Taxonomy Graphs vs. Flat Cosine Embeddings & Dual-Track Workflow](docs/dual-track-workflow.svg)
 
 ---
+
+### Core Capabilities in `v1.12.0` (Nested Tag Tree, Cross-PDF Gold Annotation Edges, Snowballing & Toulmin Stances)
+
+- **🌳 Nested Tag Tree Explorer (`tag-tree-core.js`):** Click **`🌳 Tag Tree`** in the Constellation toolbar (or run `Open Nested Tag Tree Explorer`) to explore hierarchical `/` and `::` tags across Vault frontmatter/inline `#tags`, `#subcode` chips (`data-subcode`), and Zotero Desk items with live `OR` / `AND` subtree filtering and 1-click **`Map Notes`** / **`Focus Node`**.
+- **🔗 Cross-PDF Manual Annotation Edges (`manual-link`):** Parses explicit cross-PDF `zotero://open-pdf/...&annotation=...` links across notes and Zotero annotations into luminous Gold `manual-link` Constellation arcs carrying typed relations (`Supports`, `Contrasts`, `Extends`, `Method`, `Related`).
+- **❄️ Open Citation Snowballing & Missing Pillars:** Opt-in DOI-only OpenAlex backward/forward citation snowballing + deterministic offline preview, interactive ghost nodes on canvas, and **PRISMA 2020 + TARCiS** Markdown audit logs.
+- **⚖️ Toulmin Argument & Stance Map + 📅 Paradigm-Shift Timeline:** Filter canvas edges by Toulmin stance (`Supporting`, `Contrasting`, `Gap`, `Swanson`), animate chronological paradigm drift with **`▶`** timeline playback, export standalone Paradigm-Shift Timeline `.svg` swimlanes, and browse your corpus inside native Obsidian Bases (`SynthesisMatrixBasesView`).
+- **📚 Direct Zotero Desk Layer 0 Harvesting:** Harvest Personal & Group Zotero collections directly from **Zotero Desk** in memory (zero HTTP round-trips) and open `zotero://open-pdf/...` links straight inside Zotero Desk's native in-tab PDF Reader.
 
 ## What's New in `v1.7.0` (Closed-Loop Layer 4 Provenance, Hydrated `.base` Views & Drawer Synthesis)
 
@@ -30,9 +79,9 @@ Because the Researcher Suite codes passages across a **9-slot semantic taxonomy*
 - **📡 Read-Only `getEgoNeighbors(keyOrPath)` API on `window.__researcherSuiteRegistry`:** Streams cached Swanson Bridges, Dialectical Clashes, Gap → Finding arcs, Method Twins, and paired verbatim Dual-Quotes directly into `Taxonomy Triage`'s right-sidebar **`📡 Research Radar`** Mini Ego-Constellation SVG.
 - **🌌 `focusPaper(keyOrPath)` & `ConstellationView.focusSource(sourceId)`:** Clicking **`🌌 Expand`** in Research Radar opens Taxonomy Constellation centered directly on that exact paper node with its Provenance Drawer open.
 
-## What's New in `v1.2.0` (Researcher Suite Command Center Integration)
+## What's New in `v1.2.0` (Aporia Atelier Command Center Integration)
 
-- **🎛️ 1-Click Command Center Launcher & Live Sync:** Click **`🎛️ Command Center`** in the Constellation top toolbar (or run `constellation-open-command-center`) to jump directly into the **Researcher Suite Command Center** (`Taxonomy Triage`), with live refresh whenever objectives or palettes change.
+- **🎛️ 1-Click Command Center Launcher & Live Sync:** Click **`🎛️ Command Center`** in the Constellation top toolbar (or run `constellation-open-command-center`) to jump directly into the **Aporia Atelier Command Center** (`Taxonomy Triage`), with live refresh whenever objectives or palettes change.
 - **🎯 Per-Objective Track A Arming (`enabledInConstellation`):** `resolveActiveProfiles()` honors per-objective Track A vs. Epoché toggles set in the Command Center without archiving or disabling objectives in Batch Triage.
 - **🛰️ Extensible Suite Registry (`window.__researcherSuiteRegistry`):** Automatically registers Constellation (Layer 3) on load and unregisters on unload for unified Suite Cockpit visibility and atomic palette broadcasts.
 
@@ -45,9 +94,9 @@ Because the Researcher Suite codes passages across a **9-slot semantic taxonomy*
   2. **📜 Illuminated Manuscript Parchment:** Warm archival vellum (`#F3E7CE`), deep sepia ink, rubricated double margins, and gold-leaf objective medallions.
   3. **🟥 Swiss Bauhaus Grid:** High-contrast modernist zero-radius grid rules (`#111111`), geometric primary blocks, and bold typographic hierarchy.
   4. **🌃 Obsidian Synthwave:** Midnight indigo slate (`#0B0719`) with cyan (`#00F0FF`) and magenta (`#FF2A85`) neon hairlines.
-- **📚 5 Built-In Curated Discipline Methodology Presets (`📚 Presets`):** Click **`📚 Presets`** in the Constellation toolbar, Scope Picker, `? How to Read` guide, or Settings to import 9 tailored color slots + 2 pre-primed Research Objectives for *Experimental & Cognitive Psychology*, *Qualitative Phenomenology & Reflexive Thematic Analysis*, *Legal, Governance & Policy Analysis*, *Computer Science, AI & HCI*, or *Biomedical & Clinical Evidence Synthesis* (syncing automatically to companion Note-Taker and PDF Triage plugins).
+- **📚 5 Built-In Curated Discipline Methodology Presets (`📚 Presets`):** Click **`📚 Presets`** in the Constellation toolbar, Scope Picker, `? How to Read` guide, or Settings to import 9 tailored color slots + 2 pre-primed Research Objectives for *Experimental & Cognitive Psychology*, *Qualitative Phenomenology & Reflexive Thematic Analysis*, *Legal, Governance & Policy Analysis*, *Computer Science, AI & HCI*, or *Biomedical & Clinical Evidence Synthesis* (syncing automatically to companion Note-Taker and Taxonomy Triage plugins).
 - **✦ First Swanson Bridge Milestone Shimmer & Pure-WebAudio Rhodes Focus Chime:** Discovering your first real-corpus Swanson A-B-C structural-hole bridge illuminates a 2-second golden constellation shimmer across the canvas banner with a quiet Don Swanson (1986) scholarly aphorism (dismissible & toggleable). Optional pure-WebAudio 2-note Rhodes chord (`C5+G5 -> E5+A5`, zero audio files, muted by default) chimes gently when optional AI synthesis finishes.
-- **🧪 Dual Zero-Download Onboarding & Unified Suite Health Strip:** Launch the **8-paper in-memory CC-BY Constellation Demo** on first open (zero files written) *or* click **`🧪 Try 60-Second Live Playground`** to create `_Taxonomy_Playground/60-Second Researcher Suite Playground.md` for end-to-end live coding.
+- **🧪 Dual Zero-Download Onboarding & Unified Suite Health Strip:** Launch the **8-paper in-memory CC-BY Constellation Demo** on first open (zero files written) *or* click **`🧪 Try 60-Second Live Playground`** to create `_Taxonomy_Playground/60-Second Aporia Atelier Playground.md` for end-to-end live coding.
 
 ---
 
@@ -96,7 +145,7 @@ Clicking **`📌 Insert Dialectical Pair`** inserts a citation-ready callout dir
 
 ### 4. Serendipity Dice (`🎲`) & Reviewer #2 Stress-Test (`🦉`)
 - **🎲 Serendipity Dice:** Picks 2 unlinked papers from opposite clusters, draws an electric-violet collision arc, generates a role-specific *Forced Collision* prompt, and offers 1-click **`🎯 Save as Research Objective`** (saving to `_Research_Objectives/` and syncing live into `Taxonomy Triage`).
-- **🦉 Reviewer #2 Stress-Test:** Zero-token deterministic 6-metric audit (*Methodological Monoculture HHI*, *Critique Starvation*, *Theoretical Name-Dropping*, *Temporal Myopia*, *Silo Insularity*, *Unanswered Slot 7 Graveyard*) plus optional Hostile Referee AI Q&A. *(Shortcut: triple-click the `✅ Healthy` badge in the toolbar!)*
+- **🦉 Reviewer #2 Stress-Test:** Zero-token deterministic 7-metric audit (*Methodological Monoculture HHI*, *Critique Starvation*, *Theoretical Name-Dropping*, *Temporal Myopia*, *Silo Insularity*, *Unanswered Slot 7 Graveyard*, and *Layer 4 Retraction / Integrity Risk*) plus optional Hostile Referee AI Q&A. *(Shortcut: triple-click the `✅ Healthy` badge in the toolbar!)*
 
 ---
 
@@ -126,7 +175,7 @@ Click **`📤 Export`** in `ConstellationView` to generate zero-overlap cross-co
 Click **`📂 Scope`** in `ConstellationView` to harvest from any source without duplicating files:
 - **Current Folder / Pick Vault Folder / Multi-Select Notes / Whole Vault:** Parses `[!tnt-1..9]` callouts (keeping LLM `**Takeaways**` separate from verbatim atoms), `<mark>`, colored `<span>`/`<u>`, Cross-Code layered spans, and tag-depth-balanced ZotFlow `data-annotation` spans.
 - **From Batch Triage Report (`_Triage_Reports/`):** Resolves every linked paper in a `Taxonomy Triage` run report and reloads its embedded `tpt-methodology-pack-v1` Research Objectives automatically.
-- **ZotFlow IndexedDB (`zotflow-dev`) & Zotero 7 Local API (`http://localhost:23119`):** Uses streaming `openCursor()` (never `.getAll()`) and supports both Personal and Group Library `zotero://open-pdf/groups/<id>/...` URIs.
+- **ZotFlow IndexedDB (`zotflow-dev`) & Zotero 7–10 Local API (`http://localhost:23119`):** Uses streaming `openCursor()` (never `.getAll()`) and supports both Personal and Group Library `zotero://open-pdf/groups/<id>/...` URIs.
 
 ---
 
@@ -149,7 +198,7 @@ Taxonomy Constellation is **local-first** with **zero telemetry, zero analytics,
 | Atom Harvesting (Vault `.md`, Visual Books, Triage Reports, ZotFlow IDB), Discipline Presets & Live Playground | **None (100% Offline)** | Local scope harvest / click | `0` bytes |
 | Okapi BM25, Louvain, Brandes, Swanson A-B-C, Gap-to-Finding, Drift, Mavericks, Serendipity Dice, Deterministic Reviewer #2 | **None (100% Offline)** | Automatic on scope load | `0` bytes |
 | All Exporters (`.excalidraw.md`, `.svg`, `.pdf`, `.md`, `.base`, `.csv`, `.html`) & WebAudio Chime | **None (100% Offline)** | User clicks Export | `0` bytes |
-| Zotero Collection Scope Harvesting | `http://localhost:23119` (Local Loopback Only) | User picks *Zotero Collection* scope | Local Zotero 7 API read query |
+| Zotero Collection Scope Harvesting | `http://localhost:23119` (Local Loopback Only) | User picks *Zotero Collection* scope | Local Zotero 7–10 API read query |
 | Optional AI Synthesis (Track A / Track B / Reviewer #2 AI) | User-configured BYOK endpoint (`generativelanguage.googleapis.com`, `api.anthropic.com`, OpenAI-compatible, or local `http://localhost:11434/v1` Ollama) | User explicitly clicks **✨ AI Synthesis** AND confirms the modal | Token-budgeted verified verbatim atoms (Track B strips all Research Objectives first) |
 | Optional Zotero `dc:relation` Write-Back | `https://api.zotero.org` | User clicks **🔗 Zotero dc:relation** on a selected pair | Item keys & relation URIs for the two linked items |
 
@@ -179,13 +228,37 @@ npm test
 
 ---
 
-## Companion Researcher Suite
+## Companion Aporia Atelier Suite
 
-Taxonomy Constellation works 100% standalone and pairs seamlessly with:
-- **Layer 0:** **[ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge)** (Zotero 7 split-pane reader & deep-link transport)
-- **Layer 1:** **[Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker)** & **[for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)** (`v1.10.0`, 9-color semantic coding & Summary Cards)
-- **Layer 2:** **[Taxonomy Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage)** & **[for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage)** (verbatim-verified AI PDF & Markdown coding, 5 Discipline Packs, 4 Topologies & 4 Atelier Themes)
+Taxonomy Constellation works 100% standalone and pairs seamlessly across the modular local-first ecosystem:
+- **Layer 0 · [Zotero Desk](https://github.com/Asstrole/obsidian-taxonomy-zotero-sync) (`v1.18.0`) & [Library Sentinel](https://github.com/Asstrole/zotero-library-sentinel) (`v1.3.0`):** Native Zotero 7–10 `localhost:23119` 3-pane library browser, in-tab PDF Reader, Visual Template Studio, and APA 7 / preprint hygiene.
+- **Layer 1 · [Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) (`v1.16.0`) & [for Zotero 7–10](https://github.com/Asstrole/zotero-taxonomy-notetaker) (`v1.16.0`):** 9-slot semantic coding, hierarchical `#subcode` chips, Vertical Edge Rail, Batch Recolor, and WCAG 2.1 Contrast Auditor.
+- **Layer 1.5 · [Qualitative Studio](https://github.com/Asstrole/obsidian-qualitative-studio) (`v1.3.0`):** Plain-Markdown CAQDAS codebook tree, synced `.vtt`/`.srt` waveforms, co-occurrence heatmaps, saturation curves, IRB Shield, and REFI-QDA `.qdpx`.
+- **Layer 2 · [Taxonomy Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage) (`v1.33.0`) & [for Zotero 7–10](https://github.com/Asstrole/zotero-taxonomy-triage) (`v1.32.0`):** Verbatim & `$0.00` offline multimodal triage, 9-tab Aporia Atelier Command Center (`📜 Study Chronicle` & 6-folder Share Kits), 350k NotebookLM compiler, Visual Books, and FSRS Anki `.apkg`.
+- **Layers 3.5–5 · [Evidence Loom](https://github.com/Asstrole/obsidian-evidence-loom) (`v1.4.0`), [Citation Provenance Auditor](https://github.com/Asstrole/obsidian-citation-provenance) (`v1.7.0` / `v1.1.0`), [Atelier Organon](https://github.com/Asstrole/obsidian-atelier-organon) (`v1.0.0` / `v1.1.0`), [Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync) (`v2.0.0`), & [Aporia Atelier MCP](https://github.com/Asstrole/aporia-atelier-mcp) (`v1.2.0` · 33 tools · 6 resources · 6 prompts).**
+
+## Citing in Academic Work (APA 7th & BibTeX)
+
+Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff) (used by GitHub's *Cite this repository* sidebar), and offline test scope plus Public Beta limitations are documented in [`TESTING.md`](TESTING.md).
+
+**APA 7th Edition (§10.10 Computer Software):**
+> Aporia Atelier. (2026). *Taxonomy Constellation for Obsidian* (Version 1.12.0) [Computer software]. https://github.com/Asstrole/obsidian-taxonomy-constellation
+
+**BibTeX:**
+```bibtex
+@software{aporia_atelier_obsidian_taxonomy_constellation_2026,
+  author  = {{Aporia Atelier}},
+  title   = {Taxonomy Constellation for Obsidian},
+  version = {1.12.0},
+  year    = {2026},
+  url     = {https://github.com/Asstrole/obsidian-taxonomy-constellation},
+  license = {MIT}
+}
+```
+
+**Sample Methods-Section Transparency Note (adapt as needed):**
+> Literature organization and quote-to-source verification were conducted locally using *Taxonomy Constellation for Obsidian* (Aporia Atelier, 2026). Direct quotations and page locators were verified deterministically against local source documents prior to manuscript compilation. *(If optional LLM features were used, specify the model/provider and note that model outputs were checked against deterministic text-layer matching and researcher review; if offline mode was used, note that zero external LLM or cloud requests were executed.)*
 
 ## License
 
-MIT License. See [LICENSE](LICENSE).
+MIT — Copyright (c) 2026 Aporia Atelier. See [LICENSE](LICENSE).

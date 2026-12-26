@@ -1128,3 +1128,386 @@ test("1.7.0: harvestZotFlowRecords unwraps nested raw.data, [!tnt-*] lineStart a
   const m7 = rev2.metrics.find((m) => m.id === "integrity-risk");
   assert.ok(m7 && m7.severity === "fatal");
 });
+
+test("1.9.0 buildBasesSynthesisMatrixModel, nextMatrixFieldCycleValue, and exportObsidianBaseYAML", () => {
+  assert.equal(Core.nextMatrixFieldCycleValue("tpt_reading_tier", ""), "1_Full_Read");
+  assert.equal(Core.nextMatrixFieldCycleValue("tpt_reading_tier", "3_Parked"), "");
+  assert.equal(Core.nextMatrixFieldCycleValue("prisma_status", "Included"), "Screening");
+  assert.equal(Core.nextMatrixFieldCycleValue("tct_stance", "Supporting"), "Contrasting");
+
+  const rows = [
+    {
+      filePath: "01_Auth/@locher2015.md",
+      title: "Locher (2015)",
+      year: "2015",
+      frontmatter: { citekey: "locher2015", tpt_reading_tier: "1_Full_Read", prisma_status: "Included", tct_cluster: "C1" },
+      slotCounts: { 4: 3, 5: 2 },
+      slotQuotes: { 4: [{ text: "Authenticity shapes aesthetic valuation.", pageLabel: "12" }] },
+      auditHealth: "pass",
+    },
+    {
+      filePath: "01_Auth/@bad2020.md",
+      title: "Bad (2020)",
+      year: "2020",
+      frontmatter: { citekey: "bad2020", tct_audit: "retracted" },
+      slotCounts: { 2: 1 },
+      slotQuotes: {},
+      auditHealth: "retracted",
+    },
+  ];
+
+  const mSlots = Core.buildBasesSynthesisMatrixModel(rows, { columnMode: "slots" });
+  assert.equal(mSlots.columns.length, 9);
+  assert.equal(mSlots.summary.totalPapers, 2);
+  assert.equal(mSlots.summary.totalCoded, 6);
+  assert.equal(mSlots.summary.passCount, 1);
+  assert.equal(mSlots.summary.retractedCount, 1);
+  assert.equal(mSlots.rows[0].cells["4"].count, 3);
+
+  const mObjs = Core.buildBasesSynthesisMatrixModel(rows, {
+    columnMode: "objectives",
+    objectives: [{ id: "o1", name: "Authenticity", shortName: "Auth", color: "#38bdf8", keywords: ["authenticity"] }],
+  });
+  assert.equal(mObjs.columns.length, 1);
+  assert.equal(mObjs.rows[0].cells.o1.count, 1);
+
+  const mProps = Core.buildBasesSynthesisMatrixModel(rows, { columnMode: "properties" });
+  assert.equal(mProps.rows[0].cells.tct_cluster.value, "C1");
+
+  const yaml = Core.exportObsidianBaseYAML({ scopeFolder: "01_Auth", scopeName: "Auth" });
+  assert.ok(yaml.includes("type: taxonomy-synthesis-matrix"));
+  assert.ok(yaml.includes("columnMode: slots"));
+});
+
+test("1.10.0 Wave 9: stance classification, Toulmin map, Timeline SVG, OpenAlex snowballing & PRISMA TARCiS log", () => {
+  assert.equal(Core.classifyEdgeStance({ kind: "contradicts" }).stance, "contrasting");
+  assert.equal(Core.classifyEdgeStance({ kind: "swanson-abc" }).stance, "swanson-bridge");
+  assert.equal(Core.classifyEdgeStance({ kind: "gap-resolved" }).stance, "gap-resolution");
+  assert.equal(Core.classifyEdgeStance({ kind: "methodological-reuse" }).stance, "methodological-reuse");
+  assert.equal(Core.classifyEdgeStance({ kind: "converges" }).stance, "supporting");
+
+  const { corpus, offlineGraph } = Core.buildStarterDemoCorpus();
+  const toulmin = Core.buildToulminArgumentMap(corpus, offlineGraph);
+  assert.ok(toulmin.claims.length > 0);
+  assert.ok(toulmin.warrants.length > 0);
+  assert.ok(toulmin.gaps.length > 0);
+
+  const svgDark = Core.renderParadigmTimelineSVG(corpus, offlineGraph, { theme: "dark" });
+  const svgLight = Core.renderParadigmTimelineSVG(corpus, offlineGraph, { theme: "light" });
+  assert.ok(svgDark.startsWith("<svg") && svgDark.endsWith("</svg>"));
+  assert.ok(svgLight.includes("#f8fafc"));
+  assert.equal(/NaN|\u{1F338}/u.test(svgDark + svgLight), false);
+
+  assert.equal(Core.normalizeDoi("https://doi.org/10.1037/ACA0000026."), "10.1037/aca0000026");
+  assert.equal(Core.normalizeDoi("not-a-doi"), "");
+
+  const urls = Core.buildOpenAlexSnowballUrls("10.1037/aca0000026", { mailto: "test@example.org" });
+  assert.ok(urls.workUrl.includes("api.openalex.org/works/https://doi.org/10.1037%2Faca0000026"));
+  assert.ok(urls.forwardUrl.includes("filter=cites:doi:10.1037%2Faca0000026"));
+  assert.ok(urls.batchRefUrl(["https://openalex.org/W1", "W2"]).includes("openalex_id:W1|W2"));
+
+  const seeds = [{ sourceId: "S1", title: "Seed One", year: 2022, doi: "10.1000/seed1" }, { sourceId: "S2", title: "Seed Two", year: 2024, doi: "10.1000/seed2" }];
+  const res = Core.computeMissingPillarCandidates(seeds, [
+    { id: "X", title: "Seed One", year: 2022, doi: "10.1000/seed1", direction: "backward", seedId: "S2" },
+    { id: "P1", title: "Bridge Pillar", year: 2021, doi: "10.1000/p1", citedByCount: 500, oaPdfUrl: "https://example.org/p1.pdf", direction: "backward", seedId: "S1" },
+    { id: "P1", title: "Bridge Pillar", year: 2021, doi: "10.1000/p1", citedByCount: 500, oaPdfUrl: "https://example.org/p1.pdf", direction: "forward", seedId: "S2" },
+    { id: "P2", title: "Minor Paper", year: 2023, doi: "10.1000/p2", citedByCount: 5, direction: "forward", seedId: "S1" },
+  ]);
+  assert.equal(res.candidates.length, 2);
+  assert.equal(res.candidates[0].title, "Bridge Pillar");
+  assert.equal(res.candidates[0].direction, "both");
+  assert.ok(res.candidates[0].pillarScore > res.candidates[1].pillarScore);
+  assert.equal(res.duplicatesRemoved, 2);
+
+  const demo = Core.buildDemoSnowballResult(corpus);
+  assert.equal(demo.candidates.length, 3);
+  const md = Core.formatPrismaTarcisLogMD(demo, { scopeName: "Demo", dateISO: "2026-12-20" });
+  assert.ok(md.includes("prisma_tarcis: true"));
+  assert.ok(md.includes("# PRISMA 2020 + TARCiS Citation Snowballing Log"));
+  assert.ok(md.includes("TARCiS Screening Checklist"));
+});
+
+test("buildCorpusGraphs honors opts.maxConcepts (default 250, clamped 50..600)", () => {
+  const concepts = new Map();
+  for (let i = 0; i < 320; i++) {
+    const id = `concept_${String(i).padStart(3, "0")}`;
+    concepts.set(id, { conceptId: id, totalBm25: 1000 - i, docCount: 1 });
+  }
+  const corpus = { sources: [], atoms: [] };
+  const conceptData = { concepts, atomConcepts: new Map(), sourceVectors: new Map() };
+  const gDefault = Core.buildCorpusGraphs(corpus, conceptData, {});
+  assert.equal(gDefault.conceptGraph.nodes.length, 250);
+  const gExpanded = Core.buildCorpusGraphs(corpus, conceptData, { maxConcepts: 310 });
+  assert.equal(gExpanded.conceptGraph.nodes.length, 310);
+  const gClampedLow = Core.buildCorpusGraphs(corpus, conceptData, { maxConcepts: 10 });
+  assert.equal(gClampedLow.conceptGraph.nodes.length, 50);
+});
+
+test("detectManualAnnotationLinkEdges harvests bidirectional cross-PDF links as deduplicated gold edges", () => {
+  assert.ok(Core.EDGE_VISUAL_GRAMMAR["manual-link"]);
+  const linkToB = "[Link: Contrasts → Jones 2024 p. 8](zotero://open-pdf/library/items/PDFBBB22?page=8&annotation=ANNBBB22)";
+  const linkToA = "[Link: Contrasts → Smith 2023 p. 3](zotero://open-pdf/library/items/PDFAAA11?page=3&annotation=ANNAAA11)";
+  const corpus = {
+    sources: [
+      { sourceId: "S_A", title: "Smith", year: 2023, zotero: { pdfAttachmentKeys: ["PDFAAA11"] } },
+      { sourceId: "S_B", title: "Jones", year: 2024, zotero: { pdfAttachmentKeys: ["PDFBBB22"] } },
+    ],
+    atoms: [
+      { atomId: "atm_1", sourceId: "S_A", slotNum: "4", verbatimQuote: "First empirical finding.", comment: linkToB, locator: { zoteroAnnotationKey: "ANNAAA11", zoteroAttachmentKey: "PDFAAA11" } },
+      { atomId: "atm_2", sourceId: "S_B", slotNum: "4", verbatimQuote: "Contrasting empirical finding.", comment: linkToA, locator: { zoteroAnnotationKey: "ANNBBB22", zoteroAttachmentKey: "PDFBBB22" } },
+    ],
+  };
+  const edges = Core.detectManualAnnotationLinkEdges(corpus);
+  assert.equal(edges.length, 1, "Bidirectional pair must deduplicate to 1 gold edge");
+  assert.equal(edges[0].kind, "manual-link");
+  assert.equal(edges[0].score, 0.99);
+  assert.equal(edges[0].relation, "Contrasts");
+  assert.equal(edges[0].stance, "contrasting");
+  assert.equal(Core.classifyEdgeStance(edges[0]).stance, "contrasting");
+});
+
+test("native Zotero Desk tzs-dot bullets, zotero-group-id, TNT_META initialPdfKeys isolation, and [Gloss] separation", () => {
+  const zdNote = [
+    "---",
+    "citekey: rivera2024aura",
+    "title: \"Provenance & Aura in Digital Markets\"",
+    "zotero-key: PARNT777",
+    "zotero-group-id: 554433",
+    "---",
+    "<!-- TNT_META {\"pdfKeys\":[\"OWNPDF01\"]} -->",
+    "- <span class=\"tzs-dot\" style=\"color: #5FB236;\">●</span> **Results** “Empirical provenance seals doubled collector retention across longitudinal cohorts.” ([p. 42](zotero://open-pdf/groups/554433/items/OWNPDF01?page=42&annotation=ANN00001)) — *Compare with [Link: Contrasts → Peer 2023 p. 9](zotero://open-pdf/groups/554433/items/OTHERPDF?page=9&annotation=ANN99999)*",
+    "",
+    "> [!tnt-5] Concept",
+    "> - \"L'aura de l'oeuvre authentique\" ([p. 19](zotero://open-pdf/groups/554433/items/OWNPDF01?page=19&annotation=ANN00002))",
+    ">   - [Gloss] The aura of the authentic work",
+  ].join("\n");
+
+  const harvested = Core.harvestCorpus({
+    markdownNotes: [{ path: "_Literature_Notes/rivera2024aura.md", content: zdNote }],
+  });
+  assert.equal(harvested.sources.length, 1);
+  const src = harvested.sources[0];
+  assert.equal(src.zotero.libraryType, "groups");
+  assert.equal(src.zotero.libraryId, "554433");
+  assert.ok(src.zotero.pdfAttachmentKeys.includes("OWNPDF01"));
+  assert.ok(!src.zotero.pdfAttachmentKeys.includes("OTHERPDF"), "Cross-PDF link in body must not pollute source pdfAttachmentKeys");
+  assert.equal(harvested.atoms.length, 2);
+  const zdAtom = harvested.atoms.find((a) => Array.isArray(a.originsMerged) && a.originsMerged.includes("obsidian-zotero-desk"));
+  assert.ok(zdAtom);
+  assert.equal(zdAtom.pageLabel, "42");
+  const glossAtom = harvested.atoms.find((a) => a.gloss);
+  assert.ok(glossAtom);
+  assert.equal(glossAtom.gloss, "The aura of the authentic work");
+});
+
+test("collapseWorkLineages never merges papers by disjoint authors even when short quote sets overlap", () => {
+  const paperA = {
+    path: "A.md",
+    content: [
+      "---",
+      'citekey: "alpha2025"',
+      'title: "Contextual Framing in Digital Galleries"',
+      'authors: ["Alpha, R.", "Beta, S."]',
+      "year: 2025",
+      'doi: "10.1000/alpha.2025.1"',
+      "---",
+      "> [!tnt-4] Finding",
+      '> - "Shared benchmark stimulus quote across replication studies." — p. 4',
+      '> - "Alpha unique museum finding." — p. 5',
+    ].join("\n"),
+  };
+  const paperB = {
+    path: "B.md",
+    content: [
+      "---",
+      'citekey: "omega2026"',
+      'title: "Replication of Gallery Provenance Labels"',
+      'authors: ["Omega, T.", "Delta, L."]',
+      "year: 2026",
+      'doi: "10.1000/omega.2026.2"',
+      "---",
+      "> [!tnt-4] Finding",
+      '> - "Shared benchmark stimulus quote across replication studies." — p. 2',
+      '> - "Omega unique laboratory finding." — p. 8',
+    ].join("\n"),
+  };
+  const harvested = Core.harvestCorpus({ markdownNotes: [paperA, paperB] });
+  assert.equal(harvested.sources.length, 2, "Distinct author teams with distinct DOIs must remain separate canonical sources");
+});
+
+// ── Wave 2 Hardening Regression Tests (W2-FA-08, 10, 48, 53, 64, 74, 76, 77) ─
+
+test("Wave 2 (W2-FA-08, W2-FA-64, W2-FA-74, W2-FA-77): Advisor Brief HTML escapes script breakouts, validates URIs, adds rel=noopener, clamps tiny SVG arcs & pre-groups atoms", () => {
+  const demo = Core.buildStarterDemoCorpus();
+  const corpus = JSON.parse(JSON.stringify(demo.corpus));
+  // Inject HTML5 </script > breakout, line separators, and javascript: URI
+  corpus.sources[0].title = "Adversarial </script ><script>alert(1)//\u2028\u2029 & Title";
+  corpus.sources[0].slotCounts = { "1": 1, "4": 299 };
+  corpus.sources[0].totalAtoms = 300;
+  corpus.atoms[0].backlinks = { zoteroPdfUri: "javascript:alert(1)" };
+  if (corpus.atoms[1]) {
+    corpus.atoms[1].backlinks = { zoteroPdfUri: "zotero://open-pdf/library/items/SAFE1234?page=2" };
+  }
+
+  const html = Core.renderStandaloneAdvisorBriefHTML({ corpus, offlineGraph: demo.offlineGraph });
+  const scriptMatches = html.match(/<script>[\s\S]*?<\/script>/gi) || [];
+  assert.equal(scriptMatches.length, 1, "Only the single legitimate <script> block must exist");
+  const scriptBody = scriptMatches[0].replace(/^<script>/i, "").replace(/<\/script>$/i, "");
+  assert.equal(scriptBody.includes("</script"), false, "Embedded JSON must never emit raw </script");
+  assert.equal(scriptBody.includes("\u2028"), false, "U+2028 must be escaped");
+  assert.equal(scriptBody.includes("\u2029"), false, "U+2029 must be escaped");
+  assert.equal(scriptBody.includes("javascript:alert(1)"), false, "Unsafe javascript: zoteroPdfUri must be stripped during serialization");
+  assert.ok(scriptBody.includes("zotero://open-pdf/library/items/SAFE1234?page=2"), "Safe zotero:// URI preserved");
+  assert.ok(scriptBody.includes("atomsBySourceId"), "W2-FA-77: embedded script must pre-group atomsBySourceId");
+  assert.ok(scriptBody.includes('rel = "noopener noreferrer"'), "W2-FA-64: target=_blank DOI links must set rel=noopener noreferrer");
+  // Script syntax must compile cleanly in JS engine
+  assert.doesNotThrow(() => new Function(scriptBody), "Embedded Advisor Brief script must parse without syntax errors");
+
+  // W2-FA-74: tiny 1/300 slice must draw forward small arc (large-arc-flag = 0) and emit zero NaN/Infinity
+  const svgPart = html.slice(html.indexOf("<svg "), html.indexOf("</svg>") + 6);
+  assert.equal(/NaN|Infinity/.test(svgPart), false, "Advisor Brief inline SVG must contain zero NaN/Infinity");
+  const tinyArcMatch = svgPart.match(/<path d="M [^"]+ A [\d.]+ [\d.]+ 0 (\d) 1 [^"]+" fill="none" stroke="#FFD400"/);
+  assert.ok(tinyArcMatch, "Tiny Slot 1 arc present");
+  assert.equal(tinyArcMatch[1], "0", "Tiny slice (< 0.64%) must not invert into large-arc (~360 deg)");
+
+  // W2-FA-64: Mural SVG target="_blank" anchors must include rel="noopener noreferrer"
+  const muralSvg = Core.renderConstellationMuralSVG(demo, { theme: "dark", mode: "objective", obsidianVaultName: "PhD" });
+  const blankAnchors = muralSvg.svg.match(/<a\b[^>]*target="_blank"[^>]*>/g) || [];
+  assert.ok(blankAnchors.length > 0);
+  for (const tag of blankAnchors) {
+    assert.ok(tag.includes('rel="noopener noreferrer"'), "Mural SVG anchor missing rel=noopener noreferrer: " + tag);
+  }
+});
+
+test("Wave 2 (W2-FA-48): N=150 paper corpus (600 atoms) runs detectSwansonBridges and detectOfflineFrictionCandidates well under 200ms", () => {
+  const themes = [
+    ["algorithmic", "accountability", "governance", "transparency", "oversight", "compliance", "auditability"],
+    ["cognitive", "forcing", "calibration", "anchoring", "diagnostic", "radiology", "heuristics"],
+    ["provenance", "cryptographic", "authenticity", "watermark", "custody", "archival", "tamper"],
+    ["ethnography", "sensemaking", "boundary", "collaborative", "municipal", "participatory", "reflexive"],
+    ["epistemic", "trust", "automation", "reliance", "deferral", "skepticism", "vigilance"],
+    ["regulatory", "liability", "fiduciary", "certification", "disclosure", "remediation", "sanctions"],
+  ];
+  const notes = [];
+  for (let i = 0; i < 150; i++) {
+    const t = themes[i % themes.length];
+    const piv = themes[(i + 1) % themes.length][0] + " " + themes[(i + 1) % themes.length][1];
+    const yr = 2018 + (i % 9);
+    const ck = `scale${i}_${yr}`;
+    notes.push({
+      path: `Scale/@${ck}.md`,
+      content: [
+        "---",
+        `title: "Scale Study ${i}: ${t[0]} ${t[1]} and ${t[2]}"`,
+        `citekey: "${ck}"`,
+        `authors: ["Author${i}, A.", "Lab${i % 25}, B."]`,
+        `year: ${yr}`,
+        "---",
+        "> [!tnt-4] Findings",
+        `> - "${i % 2 === 0 ? "Significantly improved" : "Severely degraded"} ${t[0]} ${t[1]} outcomes when ${piv} protocols mediated ${t[3]} performance." — [p. 4](zotero://open-pdf/library/items/S${i}?page=4)`,
+        `> - "${t[2]} ${t[4]} mechanisms increased ${t[5]} reliability under ${piv} constraints across field trials." — [p. 8](zotero://open-pdf/library/items/S${i}?page=8)`,
+        "> [!tnt-2] Ethics & Doubt",
+        `> - "Ethical tensions around ${t[0]} ${t[6]} challenge unconstrained ${t[1]} deployment." — [p. 11](zotero://open-pdf/library/items/S${i}?page=11)`,
+        "> [!tnt-7] Gaps",
+        `> - "Future work must examine longitudinal ${t[3]} ${t[4]} effects alongside ${piv} interventions." — [p. 15](zotero://open-pdf/library/items/S${i}?page=15)`,
+      ].join("\n"),
+    });
+  }
+  const corpus = Core.harvestCorpus({ markdownNotes: notes });
+  assert.equal(corpus.sources.length, 150);
+  assert.equal(corpus.atoms.length, 600);
+  const concepts = Core.extractEpistemicConcepts(corpus);
+  const graphs = Core.buildCorpusGraphs(corpus, concepts);
+  const comm = Core.detectCommunitiesLouvain(graphs.paperGraph);
+  const cB = Core.computeBrandesBetweenness(graphs.conceptGraph);
+  const jingle = Core.guardJingleJangleSemantics(corpus, concepts);
+  const drift = Core.computeChronologicalDrift(corpus, concepts);
+
+  const ts0 = performance.now();
+  const swanson = Core.detectSwansonBridges(corpus, concepts, comm, graphs, cB, jingle);
+  const swansonMs = performance.now() - ts0;
+  assert.ok(swansonMs < 200, `detectSwansonBridges took ${swansonMs.toFixed(1)}ms on N=150 (expected < 200ms)`);
+  assert.ok(swanson.swansonBridges.length <= 250, "Swanson bridges capped at 250");
+
+  const tf0 = performance.now();
+  const frictions = Core.detectOfflineFrictionCandidates(corpus, concepts, graphs, drift);
+  const frictionMs = performance.now() - tf0;
+  assert.ok(frictionMs < 200, `detectOfflineFrictionCandidates took ${frictionMs.toFixed(1)}ms on N=150 (expected < 200ms)`);
+  assert.ok(frictions.length > 0);
+});
+
+test("Wave 2 (W2-FA-53): UTF-8 BOM frontmatter is parsed, excluded from inline scans, and hash-verified", () => {
+  const bomMd = [
+    "\uFEFF---",
+    'title: "BOM Resilience Study"',
+    'citekey: "bom2026"',
+    "year: 2026",
+    'zotero-key: "BOMKEY01"',
+    "---",
+    "",
+    "> [!tnt-4] Findings",
+    '> - "UTF-8 BOM files must parse metadata cleanly without losing frontmatter fields." — [p. 3](zotero://open-pdf/library/items/BOMPDF01?page=3)',
+  ].join("\n");
+  const harvested = Core.harvestCorpus({ markdownNotes: [{ path: "BOM/@bom2026.md", content: bomMd }] });
+  assert.equal(harvested.sources.length, 1);
+  assert.equal(harvested.sources[0].title, "BOM Resilience Study");
+  assert.equal(harvested.sources[0].citekey, "bom2026");
+  assert.equal(harvested.sources[0].year, 2026);
+
+  const demo = Core.buildStarterDemoCorpus();
+  const exc = Core.renderConstellationMuralExcalidraw(demo, { theme: "dark", mode: "objective", dateISO: "2026-12-24" });
+  const bomExc = "\uFEFF" + exc.markdown;
+  assert.equal(Core.isUntouchedAutoGenerated(bomExc).untouched, true, "BOM-prefixed Excalidraw hash guard must validate");
+});
+
+test("Wave 2 (W2-FA-10, W2-FA-76): tag-tree-core blocks control-char/file/SVG-XSS URIs and detects intra-batch case collisions", () => {
+  const TagTree = require("../src/core/tag-tree-core.js");
+
+  // W2-FA-10: _sanitizeRefUrl & _sanitizeImageDataUri via buildPinnedDiagramHtml / parsePinnedDiagramRefs
+  const badUrls = [
+    "java\tscript:alert(1)",
+    "java\nscript:alert(1)",
+    "javascript:alert(1)",
+    "vbscript:msgbox(1)",
+    "file:///etc/passwd",
+    "data:text/html,<script>alert(1)</script>",
+    "//evil.example/payload",
+    "https://example.org/ok\r\nInjected: 1",
+  ];
+  for (const u of badUrls) {
+    const html = TagTree.buildPinnedDiagramHtml({ title: "Test", sourceRef: u });
+    assert.equal(html.includes("<a "), false, "Unsafe URL must be dropped: " + JSON.stringify(u));
+    assert.equal(TagTree.parsePinnedDiagramRefs(html)[0].sourceRef, "");
+  }
+  for (const okUrl of [
+    "https://example.org/paper",
+    "zotero://open-pdf/library/items/ABCD1234?page=5",
+    "obsidian://open?vault=PhD&file=Note.md",
+    "Notes/Chapter 1.md",
+  ]) {
+    const html = TagTree.buildPinnedDiagramHtml({ title: "Ok", sourceRef: okUrl });
+    assert.ok(html.includes("<a href="), "Safe URL must be allowed: " + okUrl);
+    assert.equal(TagTree.parsePinnedDiagramRefs(html)[0].sourceRef, okUrl);
+  }
+
+  const svgDataUri = "data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+";
+  const svgHtml = TagTree.buildPinnedDiagramHtml({ title: "SVG Block", dataUri: svgDataUri });
+  assert.equal(svgHtml.includes("<img "), false, "data:image/svg+xml must be rejected");
+
+  const pngDataUri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const pngHtml = TagTree.buildPinnedDiagramHtml({ title: "PNG Ok", dataUri: pngDataUri });
+  assert.ok(pngHtml.includes('<img src="data:image/png;base64,'), "Raster PNG data URI allowed");
+  assert.equal(TagTree.parsePinnedDiagramRefs(pngHtml)[0].dataUri, pngDataUri);
+
+  // W2-FA-76: intra-batch case collision detection
+  const collisionPlan = TagTree.planSubtreeTagRename({ "A/B/x": 2, "a/b/x": 3 }, "A/B", "C/D");
+  assert.equal(collisionPlan.valid, false, "A/B/x + a/b/x -> C/D/x must be blocked as intra-batch collision");
+  assert.equal(collisionPlan.collisions.length, 1);
+  assert.equal(collisionPlan.collisions[0].reason, "intra-batch-collision");
+
+  const caseVariantPlan = TagTree.planSubtreeTagRename({ "A/B/x": 2, "a/b/X": 3 }, "A/B", "C/D");
+  assert.equal(caseVariantPlan.valid, false, "A/B/x + a/b/X -> C/D/x & C/D/X must be blocked as case-insensitive intra-batch collision");
+
+  const singleCaseRename = TagTree.planSubtreeTagRename({ "a/b/x": 2 }, "a/b", "A/B");
+  assert.equal(singleCaseRename.valid, true, "Single-tag case normalization rename remains valid");
+});

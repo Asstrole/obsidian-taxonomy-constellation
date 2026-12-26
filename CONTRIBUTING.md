@@ -1,36 +1,32 @@
 # Contributing to Taxonomy Constellation for Obsidian
 
-Thank you for your interest in contributing to **Taxonomy Constellation** (`Asstrole/obsidian-taxonomy-constellation`)!
+Thank you for contributing to **Taxonomy Constellation for Obsidian** (Layer 3 · Cross-Corpus Epistemic Synthesis of the **Aporia Atelier** Scholarly Research Suite).
 
-## Reporting Issues
+## Reporting Bugs & Feature Suggestions
 
-- Open a GitHub issue with your Obsidian version, platform (Desktop or Mobile), plugin version, corpus scope type, and steps to reproduce.
-- For UI, graph, or Mural export issues, include a minimal anonymized Markdown fixture or screenshot (omit API keys and private manuscript prose).
+- **Recommended (1-Click Scrubbed Diagnostics):** Press **`F4`** (or click the emerald Stethoscope **Suite Doctor** / **`BETA`** header button) inside Obsidian or Zotero to run `$0.00` offline diagnostics, optionally attach `160+`/`110+`-selector privacy-blurred screenshots via **Capture Cart 2.0** (pasted/attached images display an explicit **`⚠️ Unredacted`** badge until scrubbed in 1 click via batch **`✨ Smart Black-out (N)`**), and click **`↗ Open Pre-Filled on GitHub`**. Suite Doctor automatically strips API keys, filesystem paths, emails, library IDs, and note prose.
+- **Manual GitHub Issue:** Include your OS, Obsidian or Zotero version, plugin version, and minimal anonymized steps to reproduce (never paste API keys, real participant names, or private manuscript prose).
 
-## Local Development
-
-The build and test suite use **pure Node.js built-ins** with zero external npm dependencies (`isDesktopOnly: false`):
+## Local Development & Verification
 
 ```bash
 git clone https://github.com/Asstrole/obsidian-taxonomy-constellation.git
 cd obsidian-taxonomy-constellation
+npm ci
 npm run build
 npm test
 npm run pii
 ```
 
-## Architecture & Obsidian Plugin Guidelines
+## Architecture & Quality Guidelines
 
-- Keep `isDesktopOnly: false` (zero Node `fs`, `child_process`, `electron`, or raw `fetch()` calls).
-- Keep `src/core/constellation-core.js` 100% pure UMD/IIFE JavaScript (zero DOM, zero Obsidian imports) so it remains byte-portable with Zotero 7+.
-- Follow the suite's **True-Color Circular Dot Standard** (`<span style="color: #HEX;">●</span>` and vector `<circle fill="#HEX">`) — zero legacy flower emoji glyphs.
-- Use `http://localhost:23119` for Zotero 7 Local API access (never raw `127.0.0.1`) and streaming `openCursor()` for ZotFlow IndexedDB (never `.getAll()`).
-- Use Obsidian APIs (`requestUrl`, `vault.create`/`modify`/`createBinary`, `workspace.getActiveViewOfType()`, `activeDocument`, `aria-label` + `data-tooltip-position`) rather than deprecated `activeLeaf`, raw `innerHTML`, native `.title =`, or regex lookbehinds.
-- Keep `styles.css` free of `!important` and `text-decoration` overrides so light/dark community themes remain clean.
-- Ensure `npm run build`, `npm test`, and `npm run pii` pass with zero errors before opening a pull request.
+- Keep `src/core/constellation-core.js`, `src/core/visual-book-core.js`, and `src/core/tag-tree-core.js` pure JavaScript and byte-identical (`cmp -s`) with sibling Aporia Atelier repositories.
+- Follow the True-Color Circular Dot Standard (`<span style="color: #HEX;">●</span>` and vector `<circle fill="#HEX">`, zero flower emoji glyphs) and preserve the Track B `Epoché` objective firewall.
+- Keep `isDesktopOnly: false` and `styles.css` free of `!important` and `text-decoration` overrides.
+- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 16-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
 
 ## Pull Requests
 
 1. Fork the repository and create a focused branch from `main`.
-2. Add or update unit/geometry tests in `test/` for any core, guard, or exporter change.
-3. Submit a pull request describing the motivation, behavior change, and verification output.
+2. Add or update unit tests using synthetic, zero-PII fixtures for any behavioral change.
+3. Verify all build, test, and privacy checks above pass with zero errors before submitting your pull request.

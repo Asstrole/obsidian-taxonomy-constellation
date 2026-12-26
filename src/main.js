@@ -2513,6 +2513,26 @@ class ConstellationView extends ItemView {
     this.scheduleDrawCanvas();
   }
 
+  resolveActivePathChipSpec() {
+    const sc = this.state && this.state.scope;
+    if (sc && typeof sc === "object") {
+      if (sc.folderPath && typeof sc.folderPath === "string") {
+        const cleanF = normalizePath(sc.folderPath);
+        return { path: cleanF, label: cleanF + "/", icon: "folder" };
+      }
+      if (sc.filePath && typeof sc.filePath === "string") {
+        const cleanP = normalizePath(sc.filePath);
+        return { path: cleanP, label: cleanP, icon: "file-text" };
+      }
+      if (Array.isArray(sc.paths) && sc.paths.length === 1 && typeof sc.paths[0] === "string") {
+        const cleanS = normalizePath(sc.paths[0]);
+        return { path: cleanS, label: cleanS, icon: cleanS.endsWith(".md") ? "file-text" : "folder" };
+      }
+    }
+    const outFolder = normalizePath((this.plugin && this.plugin.settings && this.plugin.settings.outputFolder) || "_Constellation_Exports");
+    return { path: outFolder, label: outFolder + "/", icon: "folder" };
+  }
+
   buildShell() {
     const root = this.contentEl;
     root.empty();
@@ -2521,7 +2541,7 @@ class ConstellationView extends ItemView {
       PipelineGuideUI.recordWorkspaceNavState(this, this.state.mode || "objective");
     }
 
-    // 0. Unified Header (76x46 Bento + L3 SYNTHESIS micro-pill under Bento + ALL-CAPS Violet Title + [<-][->] | [Suite Button Bar] beneath title)
+    // 0. Unified Header (76x46 Bento + L3 SYNTHESIS micro-pill under Bento + ALL-CAPS Violet Title + [<-][->] [Path Chip] beneath title)
     const brandBar = root.createDiv({ cls: "tct-brand-bar" });
     const uhead = PipelineGuideUI.renderUnifiedHeader(brandBar, this.app, {
       variant: "workspace",
@@ -2535,6 +2555,7 @@ class ConstellationView extends ItemView {
       selfTarget: "taxonomy-constellation",
       bentoSvg: renderConstellationLogoBentoSVG(getTctUiTheme()),
       title: "Taxonomy Constellation",
+      pathChip: this.resolveActivePathChipSpec(),
       navView: this,
       navOpts: {
         getCurrentState: () => this.state.mode || "objective",
@@ -2543,6 +2564,7 @@ class ConstellationView extends ItemView {
     });
     this._navBackBtn = uhead.backBtn;
     this._navFwdBtn = uhead.fwdBtn;
+    this._pathChipEl = uhead.pathChipEl || null;
     const brandRight = uhead.rightEl;
     this.brandPill = brandRight.createSpan({ cls: "tct-brand-pill", text: "Loading corpus…" });
     if (PipelineGuideUI && typeof PipelineGuideUI.appendBetaBadge === "function") {
@@ -2882,6 +2904,9 @@ class ConstellationView extends ItemView {
 
   loadCorpusBundle({ corpus, offlineGraph, activeProfiles = [], isDemo = false }, { notice = true } = {}) {
     this.state.corpus = corpus;
+    if (this._pathChipEl && typeof this._pathChipEl.__aaUpdatePathChip === "function") {
+      this._pathChipEl.__aaUpdatePathChip(this.resolveActivePathChipSpec());
+    }
     this.state.offlineGraph = offlineGraph || Core.analyzeCorpusOffline(corpus, {
       resolution: this.plugin.settings.louvainResolution,
       excludeArchivalSlot8FromClaims: this.plugin.settings.excludeArchivalSlot8,
@@ -5274,6 +5299,7 @@ const SynthesisMatrixBasesView = BasesViewBase
             bentoSvg: renderConstellationLogoBentoSVG(uiTheme),
             title: "Synthesis Matrix",
             theme: uiTheme,
+            pathChip: baseFile && baseFile.path ? { path: baseFile.path, icon: "folder" } : null,
             navView: hostView || this,
           });
           if (uhead && uhead.logoHostEl) {
@@ -5283,32 +5309,6 @@ const SynthesisMatrixBasesView = BasesViewBase
           }
           const subrow = (uhead && uhead.subrowEl) || topHeaderHost.createDiv({ cls: "tct-bases-uhead-subrow" });
           subrow.addClass("tct-bases-uhead-subrow");
-          if (baseFile && baseFile.path) {
-            const pathChip = subrow.createEl("button", {
-              type: "button",
-              cls: "tct-bases-path-chip",
-            });
-            const pathTip = `${baseFile.path} · Click to reveal in File Explorer · Right-click or Alt+click to copy path`;
-            pathChip.setAttribute("aria-label", pathTip);
-            setObsTip(pathChip, pathTip);
-            const folderIco = pathChip.createSpan({ cls: "tct-bases-path-chip-ico" });
-            if (typeof setIcon === "function") setIcon(folderIco, "folder");
-            pathChip.createSpan({ cls: "tct-bases-path-chip-txt", text: baseFile.path });
-            pathChip.addEventListener("click", (ev) => {
-              ev.preventDefault();
-              ev.stopPropagation();
-              if (ev.altKey) {
-                void this._copyBaseFilePath(baseFile, pathChip);
-                return;
-              }
-              void this._revealBaseFileInExplorer(baseFile, pathChip);
-            });
-            pathChip.addEventListener("contextmenu", (ev) => {
-              ev.preventDefault();
-              ev.stopPropagation();
-              void this._copyBaseFilePath(baseFile, pathChip);
-            });
-          }
           statsParent = subrow;
 
           const brandRight = uhead && uhead.rightEl;

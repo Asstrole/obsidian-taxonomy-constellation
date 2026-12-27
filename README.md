@@ -11,7 +11,7 @@
 <img src="docs/layer-badge.svg" height="26" alt="L3 · SYNTHESIS">
 
 <p><strong>Layer 3 · Cross-Corpus Synthesis Suite Plugin for Aporia Atelier</strong><br>
-<sub>Obsidian (Desktop &amp; Mobile) · <code>v1.12.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/zotero-taxonomy-constellation">Zotero 7–10 Edition</a></sub></p>
+<sub>Obsidian (Desktop &amp; Mobile) · <code>v1.12.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/zotero-taxonomy-constellation">Zotero 7–11 Edition</a></sub></p>
 
 <p><sub><a href="https://github.com/Asstrole/obsidian-taxonomy-zotero-sync">L0 · Zotero Desk</a> · <a href="https://github.com/Asstrole/zotero-library-sentinel">L0 · Sentinel</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-notetaker">L1 · Note-Taker</a> · <a href="https://github.com/Asstrole/obsidian-qualitative-studio">L1.5 · Qualitative</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-triage">L2 · Triage</a> · <strong>L3 · Constellation</strong> · <a href="https://github.com/Asstrole/obsidian-evidence-loom">L3.5 · Loom</a> · <a href="https://github.com/Asstrole/obsidian-citation-provenance">L4 · Provenance</a> · <a href="https://github.com/Asstrole/obsidian-atelier-organon">L5 · Organon</a> · <a href="https://github.com/Asstrole/obsidian-vault-fleet-sync">Fleet Sync</a> · <a href="https://github.com/Asstrole/aporia-atelier-mcp">MCP</a></sub></p>
 
@@ -175,7 +175,7 @@ Click **`📤 Export`** in `ConstellationView` to generate zero-overlap cross-co
 Click **`📂 Scope`** in `ConstellationView` to harvest from any source without duplicating files:
 - **Current Folder / Pick Vault Folder / Multi-Select Notes / Whole Vault:** Parses `[!tnt-1..9]` callouts (keeping LLM `**Takeaways**` separate from verbatim atoms), `<mark>`, colored `<span>`/`<u>`, Cross-Code layered spans, and tag-depth-balanced ZotFlow `data-annotation` spans.
 - **From Batch Triage Report (`_Triage_Reports/`):** Resolves every linked paper in a `Taxonomy Triage` run report and reloads its embedded `tpt-methodology-pack-v1` Research Objectives automatically.
-- **ZotFlow IndexedDB (`zotflow-dev`) & Zotero 7–10 Local API (`http://localhost:23119`):** Uses streaming `openCursor()` (never `.getAll()`) and supports both Personal and Group Library `zotero://open-pdf/groups/<id>/...` URIs.
+- **ZotFlow IndexedDB (`zotflow-dev`) & Zotero 7–11 Local API (`http://localhost:23119`):** Uses streaming `openCursor()` (never `.getAll()`) and supports both Personal and Group Library `zotero://open-pdf/groups/<id>/...` URIs.
 
 ---
 
@@ -198,7 +198,7 @@ Taxonomy Constellation is **local-first** with **zero telemetry, zero analytics,
 | Atom Harvesting (Vault `.md`, Visual Books, Triage Reports, ZotFlow IDB), Discipline Presets & Live Playground | **None (100% Offline)** | Local scope harvest / click | `0` bytes |
 | Okapi BM25, Louvain, Brandes, Swanson A-B-C, Gap-to-Finding, Drift, Mavericks, Serendipity Dice, Deterministic Reviewer #2 | **None (100% Offline)** | Automatic on scope load | `0` bytes |
 | All Exporters (`.excalidraw.md`, `.svg`, `.pdf`, `.md`, `.base`, `.csv`, `.html`) & WebAudio Chime | **None (100% Offline)** | User clicks Export | `0` bytes |
-| Zotero Collection Scope Harvesting | `http://localhost:23119` (Local Loopback Only) | User picks *Zotero Collection* scope | Local Zotero 7–10 API read query |
+| Zotero Collection Scope Harvesting | `http://localhost:23119` (Local Loopback Only) | User picks *Zotero Collection* scope | Local Zotero 7–11 API read query |
 | Optional AI Synthesis (Track A / Track B / Reviewer #2 AI) | User-configured BYOK endpoint (`generativelanguage.googleapis.com`, `api.anthropic.com`, OpenAI-compatible, or local `http://localhost:11434/v1` Ollama) | User explicitly clicks **✨ AI Synthesis** AND confirms the modal | Token-budgeted verified verbatim atoms (Track B strips all Research Objectives first) |
 | Optional Zotero `dc:relation` Write-Back | `https://api.zotero.org` | User clicks **🔗 Zotero dc:relation** on a selected pair | Item keys & relation URIs for the two linked items |
 
@@ -231,10 +231,10 @@ npm test
 ## Companion Aporia Atelier Suite
 
 Taxonomy Constellation works 100% standalone and pairs seamlessly across the modular local-first ecosystem:
-- **Layer 0 · [Zotero Desk](https://github.com/Asstrole/obsidian-taxonomy-zotero-sync) (`v1.18.0`) & [Library Sentinel](https://github.com/Asstrole/zotero-library-sentinel) (`v1.3.0`):** Native Zotero 7–10 `localhost:23119` 3-pane library browser, in-tab PDF Reader, Visual Template Studio, and APA 7 / preprint hygiene.
-- **Layer 1 · [Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) (`v1.16.0`) & [for Zotero 7–10](https://github.com/Asstrole/zotero-taxonomy-notetaker) (`v1.16.0`):** 9-slot semantic coding, hierarchical `#subcode` chips, Vertical Edge Rail, Batch Recolor, and WCAG 2.1 Contrast Auditor.
+- **Layer 0 · [Zotero Desk](https://github.com/Asstrole/obsidian-taxonomy-zotero-sync) (`v1.18.0`) & [Library Sentinel](https://github.com/Asstrole/zotero-library-sentinel) (`v1.3.0`):** Native Zotero 7–11 `localhost:23119` 3-pane library browser, in-tab PDF Reader, Visual Template Studio, and APA 7 / preprint hygiene.
+- **Layer 1 · [Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) (`v1.16.0`) & [for Zotero 7–11](https://github.com/Asstrole/zotero-taxonomy-notetaker) (`v1.16.0`):** 9-slot semantic coding, hierarchical `#subcode` chips, Vertical Edge Rail, Batch Recolor, and WCAG 2.1 Contrast Auditor.
 - **Layer 1.5 · [Qualitative Studio](https://github.com/Asstrole/obsidian-qualitative-studio) (`v1.3.0`):** Plain-Markdown CAQDAS codebook tree, synced `.vtt`/`.srt` waveforms, co-occurrence heatmaps, saturation curves, IRB Shield, and REFI-QDA `.qdpx`.
-- **Layer 2 · [Taxonomy Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage) (`v1.33.0`) & [for Zotero 7–10](https://github.com/Asstrole/zotero-taxonomy-triage) (`v1.32.0`):** Verbatim & `$0.00` offline multimodal triage, 9-tab Aporia Atelier Command Center (`📜 Study Chronicle` & 6-folder Share Kits), 350k NotebookLM compiler, Visual Books, and FSRS Anki `.apkg`.
+- **Layer 2 · [Taxonomy Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage) (`v1.33.0`) & [for Zotero 7–11](https://github.com/Asstrole/zotero-taxonomy-triage) (`v1.32.0`):** Verbatim & `$0.00` offline multimodal triage, 9-tab Aporia Atelier Command Center (`📜 Study Chronicle` & 6-folder Share Kits), 350k NotebookLM compiler, Visual Books, and FSRS Anki `.apkg`.
 - **Layers 3.5–5 · [Evidence Loom](https://github.com/Asstrole/obsidian-evidence-loom) (`v1.4.0`), [Citation Provenance Auditor](https://github.com/Asstrole/obsidian-citation-provenance) (`v1.7.0` / `v1.1.0`), [Atelier Organon](https://github.com/Asstrole/obsidian-atelier-organon) (`v1.0.0` / `v1.1.0`), [Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync) (`v2.0.0`), & [Aporia Atelier MCP](https://github.com/Asstrole/aporia-atelier-mcp) (`v1.2.0` · 33 tools · 6 resources · 6 prompts).**
 
 ## Citing in Academic Work (APA 7th & BibTeX)

@@ -1123,7 +1123,7 @@ test("1.7.0: harvestZotFlowRecords unwraps nested raw.data, [!tnt-*] lineStart a
   corpus.sources[0].auditHealth = "retracted";
   const hMap = Core.buildFrontmatterHydrationMap(corpus, offlineGraph);
   assert.ok(hMap["Lit/First.md"]);
-  assert.equal(hMap["Lit/First.md"].tct_audit, "retracted");
+  assert.equal(hMap["Lit/First.md"].audit_status, "retracted");
   const rev2 = Core.runReviewer2DeterministicAudit(corpus, offlineGraph);
   const m7 = rev2.metrics.find((m) => m.id === "integrity-risk");
   assert.ok(m7 && m7.severity === "fatal");
@@ -1172,7 +1172,7 @@ test("1.9.0 buildBasesSynthesisMatrixModel, nextMatrixFieldCycleValue, and expor
   assert.equal(mObjs.rows[0].cells.o1.count, 1);
 
   const mProps = Core.buildBasesSynthesisMatrixModel(rows, { columnMode: "properties" });
-  assert.equal(mProps.rows[0].cells.tct_cluster.value, "C1");
+  assert.equal(mProps.rows[0].cells.cluster.value, "C1");
 
   const yaml = Core.exportObsidianBaseYAML({ scopeFolder: "01_Auth", scopeName: "Auth" });
   assert.ok(yaml.includes("type: taxonomy-synthesis-matrix"));

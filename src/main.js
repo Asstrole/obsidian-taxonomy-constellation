@@ -1101,7 +1101,7 @@ class ExportConstellationModal extends Modal {
     );
     addExp(
       "💾 Hydrate .base Properties (tct_* Frontmatter)",
-      "Writes tct_cluster, tct_design, tct_sample_n, tct_maverick, and tct_open_gaps into source notes (preserving Layer 4 tct_audit values).",
+      "Writes cluster, study_design, sample_n, maverick, and open_gaps (customizable in YAML Property Map) into source notes while preserving Layer 4 audit_status.",
       () => this.plugin.hydrateBaseFrontmatterProperties(this.state)
     );
     addExp(
@@ -5169,7 +5169,21 @@ const SynthesisMatrixBasesView = BasesViewBase
       async _cycleFrontmatterField(file, fieldKey, currentVal) {
         const nextVal = Core.nextMatrixFieldCycleValue(fieldKey, currentVal);
         if (typeof this.app.fileManager.processFrontMatter !== "function") return;
+        const pgCore = (typeof AporiaPipelineGuideCore !== "undefined" ? AporiaPipelineGuideCore : (typeof globalThis !== "undefined" && globalThis.AporiaPipelineGuideCore)) || null;
+        let aliasCleanList = [fieldKey];
+        if (pgCore && typeof pgCore.listFrontmatterCandidateKeys === "function") {
+          for (const fid of ["readingTier", "stance"]) {
+            const cands = pgCore.listFrontmatterCandidateKeys(fid);
+            if (cands.indexOf(fieldKey) !== -1) {
+              aliasCleanList = cands;
+              break;
+            }
+          }
+        }
         await this.app.fileManager.processFrontMatter(file, (fm) => {
+          for (const ak of aliasCleanList) {
+            if (ak !== fieldKey && Object.prototype.hasOwnProperty.call(fm, ak)) delete fm[ak];
+          }
           if (nextVal) fm[fieldKey] = nextVal;
           else delete fm[fieldKey];
         });
@@ -5233,18 +5247,21 @@ const SynthesisMatrixBasesView = BasesViewBase
           const harvested = await this._harvestFileCached(file);
           if (seq !== this._renderSeq) return;
           const hist = cpa && typeof cpa.getLastAuditForFile === "function" ? cpa.getLastAuditForFile(file.path) : null;
-          const liveAudit = hist && hist.frontmatterSummary && hist.frontmatterSummary.tct_audit;
+          const pgCore = (typeof AporiaPipelineGuideCore !== "undefined" ? AporiaPipelineGuideCore : (typeof globalThis !== "undefined" && globalThis.AporiaPipelineGuideCore)) || null;
+          const fmSum = hist && hist.frontmatterSummary;
+          const liveAudit = fmSum ? (pgCore && pgCore.readFrontmatterField ? pgCore.readFrontmatterField(fmSum, "auditStatus") : (fmSum.audit_status || fmSum.tct_audit)) : "";
+          const fmAudit = pgCore && pgCore.readFrontmatterField ? pgCore.readFrontmatterField(fm, "auditStatus") : (fm.audit_status || fm.tct_audit);
           const ym = /\d{4}/.exec(String(fm.year || fm.date || ""));
           rawRows.push({
             filePath: file.path,
             title: fm.title || file.basename,
-            citekey: fm.citationKey || fm.citekey || fm.citation_key || "",
+            citekey: (pgCore && pgCore.readFrontmatterField ? pgCore.readFrontmatterField(fm, "citekey") : "") || fm.citationKey || fm.citekey || fm.citation_key || "",
             year: ym ? ym[0] : "",
             frontmatter: fm,
             slotCounts: harvested.slotCounts,
             slotQuotes: harvested.slotQuotes,
             searchText: harvested.searchText,
-            auditHealth: liveAudit || fm.tct_audit || "",
+            auditHealth: String(liveAudit || fmAudit || ""),
           });
         }
 
@@ -5494,7 +5511,7 @@ const SynthesisMatrixBasesView = BasesViewBase
         const hydBtn = acts.createEl("button", { type: "button", cls: "tct-bases-act-btn" });
         appendBasesBtnIcon(hydBtn, "database");
         hydBtn.createSpan({ text: "Hydrate .base" });
-        setObsTip(hydBtn, "Write tct_cluster, tct_design, tct_sample_n, tct_maverick, and tct_open_gaps into source notes");
+        setObsTip(hydBtn, "Write cluster, study_design, sample_n, maverick, and open_gaps into source notes");
         hydBtn.addEventListener("click", () => {
           const lastView = this.app.workspace.getLeavesOfType(VIEW_TYPE_CONSTELLATION)[0]?.view;
           if (lastView && lastView.state && lastView.state.corpus) {
@@ -5603,9 +5620,12 @@ const SynthesisMatrixBasesView = BasesViewBase
               if (file) this._cycleFrontmatterField(file, fieldKey, rawVal);
             });
           };
-          makeCycleTd("tpt_reading_tier", "Reading Tier", row.readingTier);
+          const pgCoreCycle = (typeof AporiaPipelineGuideCore !== "undefined" ? AporiaPipelineGuideCore : (typeof globalThis !== "undefined" && globalThis.AporiaPipelineGuideCore)) || null;
+          const tierCycleKey = (pgCoreCycle && pgCoreCycle.resolveFrontmatterKey && pgCoreCycle.resolveFrontmatterKey("readingTier")) || "reading_tier";
+          const stanceCycleKey = (pgCoreCycle && pgCoreCycle.resolveFrontmatterKey && pgCoreCycle.resolveFrontmatterKey("stance")) || "stance";
+          makeCycleTd(tierCycleKey, "Reading Tier", row.readingTier);
           makeCycleTd("prisma_status", "PRISMA Status", row.prismaStatus);
-          makeCycleTd("tct_stance", "Epistemic Stance", row.stance);
+          makeCycleTd(stanceCycleKey, "Epistemic Stance", row.stance);
 
           for (const col of model.columns) {
             const td = tr.createEl("td", { cls: "tct-bases-col-dyn" });
@@ -5721,7 +5741,7 @@ class TaxonomyConstellationPlugin extends Plugin {
               options: {
                 slots: "Taxonomy Slots (1–9)",
                 objectives: "Active Objectives",
-                properties: "Hydrated Properties (tct_*)",
+                properties: "Hydrated Properties",
               },
               default: "slots",
             },
@@ -6719,7 +6739,7 @@ class TaxonomyConstellationPlugin extends Plugin {
       if (this.app.metadataCache && typeof this.app.metadataCache.getFileCache === "function") {
         const cache = this.app.metadataCache.getFileCache(f);
         const fm = cache && cache.frontmatter;
-        if (fm && (fm.tpt_visual_book || fm.tzs_synced_at || fm.tct_cluster)) {
+        if (fm && (fm.tpt_visual_book || fm.visual_book || fm.tzs_synced_at || fm.cluster || fm.tct_cluster)) {
           isCoded = true;
         }
         if (!isCoded && cache && Array.isArray(cache.tags) && cache.tags.some((t) => /^#(?:slot-|tnt-|code\/)/i.test(String(t && t.tag)))) {
@@ -7787,7 +7807,11 @@ class TaxonomyConstellationPlugin extends Plugin {
       const notePath = source && source.obsidian && source.obsidian.primaryNotePath;
       if (notePath && typeof cpa.getLastAuditForFile === "function") {
         const hist = cpa.getLastAuditForFile(notePath);
-        if (hist && hist.frontmatterSummary && hist.frontmatterSummary.tct_audit) return hist.frontmatterSummary.tct_audit;
+        if (hist && hist.frontmatterSummary) {
+          const pg = (typeof AporiaPipelineGuideCore !== "undefined" ? AporiaPipelineGuideCore : (typeof globalThis !== "undefined" && globalThis.AporiaPipelineGuideCore)) || null;
+          const st = pg && pg.readFrontmatterField ? pg.readFrontmatterField(hist.frontmatterSummary, "auditStatus") : (hist.frontmatterSummary.audit_status || hist.frontmatterSummary.tct_audit);
+          if (st) return st;
+        }
       }
       if (source && source.doi && typeof cpa.getItemIntegrityStatus === "function") {
         return cpa.getItemIntegrityStatus(source.doi) || null;
@@ -7902,6 +7926,13 @@ class TaxonomyConstellationPlugin extends Plugin {
       new Notice("Frontmatter API unavailable.");
       return 0;
     }
+    const pgCore = (typeof AporiaPipelineGuideCore !== "undefined" ? AporiaPipelineGuideCore : (typeof globalThis !== "undefined" && globalThis.AporiaPipelineGuideCore)) || null;
+    const kCluster = (pgCore && pgCore.resolveFrontmatterKey && pgCore.resolveFrontmatterKey("cluster")) || "cluster";
+    const kDesign = (pgCore && pgCore.resolveFrontmatterKey && pgCore.resolveFrontmatterKey("studyDesign")) || "study_design";
+    const kSampleN = (pgCore && pgCore.resolveFrontmatterKey && pgCore.resolveFrontmatterKey("sampleN")) || "sample_n";
+    const kMaverick = (pgCore && pgCore.resolveFrontmatterKey && pgCore.resolveFrontmatterKey("maverick")) || "maverick";
+    const kGaps = (pgCore && pgCore.resolveFrontmatterKey && pgCore.resolveFrontmatterKey("openGaps")) || "open_gaps";
+    const kAudit = (pgCore && pgCore.resolveFrontmatterKey && pgCore.resolveFrontmatterKey("auditStatus")) || "audit_status";
     const map = Core.buildFrontmatterHydrationMap(state.corpus, state.offlineGraph);
     const layer4Vals = new Set(["retracted", "concern", "erratum", "preprint-upgraded", "warn", "pass"]);
     let updated = 0;
@@ -7909,17 +7940,34 @@ class TaxonomyConstellationPlugin extends Plugin {
       const f = this.app.vault.getAbstractFileByPath(notePath);
       if (!(f instanceof TFile)) continue;
       await this.app.fileManager.processFrontMatter(f, (fm) => {
-        fm.tct_cluster = props.tct_cluster;
-        fm.tct_design = props.tct_design;
-        if (props.tct_sample_n !== "") fm.tct_sample_n = props.tct_sample_n;
-        fm.tct_maverick = props.tct_maverick;
-        fm.tct_open_gaps = props.tct_open_gaps;
-        const existingAudit = String(fm.tct_audit || "").toLowerCase();
-        if (!layer4Vals.has(existingAudit)) fm.tct_audit = props.tct_audit;
+        const cleanAliases = (fid, activeK) => {
+          const cands = pgCore && pgCore.listFrontmatterCandidateKeys ? pgCore.listFrontmatterCandidateKeys(fid) : [];
+          for (const ck of cands) {
+            if (ck !== activeK && Object.prototype.hasOwnProperty.call(fm, ck)) delete fm[ck];
+          }
+        };
+        cleanAliases("cluster", kCluster);
+        cleanAliases("studyDesign", kDesign);
+        cleanAliases("maverick", kMaverick);
+        cleanAliases("openGaps", kGaps);
+        fm[kCluster] = props[kCluster];
+        fm[kDesign] = props[kDesign];
+        if (props[kSampleN] !== "") {
+          cleanAliases("sampleN", kSampleN);
+          fm[kSampleN] = props[kSampleN];
+        }
+        fm[kMaverick] = props[kMaverick];
+        fm[kGaps] = props[kGaps];
+        const existingAuditRaw = pgCore && pgCore.readFrontmatterField ? pgCore.readFrontmatterField(fm, "auditStatus") : (fm[kAudit] || fm.audit_status || fm.tct_audit);
+        const existingAudit = String(existingAuditRaw || "").toLowerCase();
+        if (!layer4Vals.has(existingAudit)) {
+          cleanAliases("auditStatus", kAudit);
+          fm[kAudit] = props[kAudit];
+        }
       });
       updated++;
     }
-    new Notice(`Hydrated tct_* Living .base properties on ${updated} source note(s).`);
+    new Notice(`Hydrated Living .base properties on ${updated} source note(s).`);
     return updated;
   }
 

@@ -5045,6 +5045,10 @@ const SynthesisMatrixBasesView = BasesViewBase
           else while (host.firstChild) host.removeChild(host.firstChild);
         } catch (_) {}
         if (removeHost) {
+          if (this._basesLeafContentEl && this._basesLeafContentEl.classList) {
+            try { this._basesLeafContentEl.classList.remove("tct-bases-host-leaf"); } catch (_) {}
+          }
+          this._basesLeafContentEl = null;
           try {
             if (typeof host.remove === "function") host.remove();
             else if (host.parentNode) host.parentNode.removeChild(host);
@@ -5212,6 +5216,14 @@ const SynthesisMatrixBasesView = BasesViewBase
         root.empty();
         const hostDoc = root.ownerDocument || (typeof document !== "undefined" ? document : null);
         const uiTheme = getTctUiTheme(hostDoc);
+        const leafContentEl =
+          typeof root.closest === "function"
+            ? root.closest('.workspace-leaf-content[data-type="bases"], .workspace-leaf-content')
+            : null;
+        if (leafContentEl && leafContentEl.classList) {
+          leafContentEl.classList.add("tct-bases-host-leaf");
+          this._basesLeafContentEl = leafContentEl;
+        }
         const wrap = root.createDiv({ cls: "tct-bases-matrix-root" });
 
         const entries = this.data && Array.isArray(this.data.data) ? this.data.data : [];

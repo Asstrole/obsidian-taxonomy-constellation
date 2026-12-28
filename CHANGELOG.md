@@ -3,6 +3,10 @@
 All notable changes to **Taxonomy Constellation for Obsidian** (`obsidian-taxonomy-constellation`) are documented here.
 
 
+## [1.12.1] - 2026-12-28
+
+- Unified header path chips & nav arrows on Synthesis Matrix, zero-`:has()` shared header CSS deduplication, 160 ms fast tooltips, 2-tier Aporia Orbs & unified L0-L5 Orb menu, and `[?]` modal help parity.
+
 ## [1.12.0] - 2026-12-25
 
 - **Unified Lens Track, 1-Click Dialectical Pair Controls, Modal Header Guard & Shared-Core Sync (`2026-12-26`):** Added the `🌌 Unified` synthesis track pill and 1-click `⚖️ Dialectical Pair` selector to the Obsidian Constellation toolbar for parity with Zotero Desktop, guarded modal header insertion via `aaMark.parentNode.insertBefore`, and synced `irb-shield-core.js`, `pipeline-guide-core.js`, `pipeline-guide-ui.js`, and unified header CSS.

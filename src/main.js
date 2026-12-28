@@ -668,7 +668,7 @@ class FolderSuggestModal extends FuzzySuggestModal {
   onChooseItem(folder) { this.onChoose(folder); }
 }
 
-function renderTctModalHeader(modal, titleText, emblemLabel) {
+function renderTctModalHeader(modal, titleText, emblemLabel, opts = {}) {
   const { contentEl } = modal;
   if (modal.titleEl && modal.titleEl.parentElement) {
     modal.titleEl.empty();
@@ -697,6 +697,38 @@ function renderTctModalHeader(modal, titleText, emblemLabel) {
       compact: true,
       sourcePluginId: "taxonomy-constellation",
       sourcePluginName: titleText,
+    });
+  }
+  if (!opts.hideHelp && !/Guide/i.test(String(titleText || "")) && PipelineGuideUI && typeof PipelineGuideUI.openStudioGuideModal === "function") {
+    const helpBtn = cluster.createEl("button", {
+      type: "button",
+      cls: "aa-guide-icon-btn is-compact",
+      attr: {
+        "aria-label": `Open Taxonomy Constellation Guide (${emblemLabel || titleText})`,
+        "data-tooltip-position": "bottom",
+      },
+    });
+    if (typeof PipelineGuideUI.mountGuideQuestionIcon === "function") {
+      PipelineGuideUI.mountGuideQuestionIcon(helpBtn, 13);
+    } else {
+      helpBtn.textContent = "?";
+    }
+    const defaultTab =
+      opts.helpTab ||
+      (/Export|Mural|Base/i.test(String(titleText || ""))
+        ? "exports"
+        : /Snowball|Reviewer|Tag/i.test(String(titleText || ""))
+        ? "snowball"
+        : /Dialectical|Pair|Toulmin/i.test(String(titleText || ""))
+        ? "dialectical"
+        : /AI|Epoch/i.test(String(titleText || ""))
+        ? "tracks"
+        : "nodes");
+    helpBtn.addEventListener("click", () => {
+      PipelineGuideUI.openStudioGuideModal(modal.app, "taxonomy-constellation", {
+        initialTab: defaultTab,
+        sourceEl: helpBtn,
+      });
     });
   }
   appendTctAporiaAtelierMark(cluster, emblemLabel || titleText, { iconOnly: true, inModal: true });

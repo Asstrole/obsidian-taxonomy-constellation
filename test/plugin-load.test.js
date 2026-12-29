@@ -674,8 +674,8 @@ for (const rel of ["../src/main.js", "../main.js"]) {
 
       // W2-FA-80: Fallback version matches manifest 1.12.0 when manifest.version absent
       const regEntry = global.window.__researcherSuiteRegistry.getPlugin("taxonomy-constellation");
-      assert.equal(regEntry.version, "1.12.2");
-      assert.equal(plugin.getSuiteHealthStatus().companions.find((c) => c.id === "constellation").version, "1.12.2");
+      assert.equal(regEntry.version, "1.12.3");
+      assert.equal(plugin.getSuiteHealthStatus().companions.find((c) => c.id === "constellation").version, "1.12.3");
 
       // W2-FA-23: Scoped .tct-is-prismatic-shimmer
       const shimmerHost = new El("div");

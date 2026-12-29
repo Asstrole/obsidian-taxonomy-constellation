@@ -3,6 +3,10 @@
 All notable changes to **Taxonomy Constellation for Obsidian** (`obsidian-taxonomy-constellation`) are documented here.
 
 
+## [1.12.3] - 2026-12-29
+
+- Host-window focus activation when launching Synthesis Matrix (`L3`) from Zotero Desktop.
+
 ## [1.12.2] - 2026-12-29
 
 - Direct 1-click Zotero Desktop → Taxonomy Constellation & `.base` Synthesis Matrix (`L3`) deep-link protocol bridge (`obsidian://aporia-atelier?target=synthesis-matrix`).

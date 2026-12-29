@@ -3,6 +3,10 @@
 All notable changes to **Taxonomy Constellation for Obsidian** (`obsidian-taxonomy-constellation`) are documented here.
 
 
+## [1.12.4] - 2026-12-29
+
+- Synced 18-repository Pipeline Guide & Suite Doctor catalog (`zotero-qualitative-studio` & `zotero-evidence-loom`), `.mod-top` frameless sidebar window-controls clearance, universal right-sidebar companion toggles, every-click path-chip Explorer spotlight, and suite-wide Aporia Violet scrollbars.
+
 ## [1.12.3] - 2026-12-29
 
 - Host-window focus activation when launching Synthesis Matrix (`L3`) from Zotero Desktop.

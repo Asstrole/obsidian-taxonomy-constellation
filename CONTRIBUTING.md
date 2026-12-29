@@ -23,7 +23,7 @@ npm run pii
 - Keep `src/core/constellation-core.js`, `src/core/visual-book-core.js`, and `src/core/tag-tree-core.js` pure JavaScript and byte-identical (`cmp -s`) with sibling Aporia Atelier repositories.
 - Follow the True-Color Circular Dot Standard (`<span style="color: #HEX;">●</span>` and vector `<circle fill="#HEX">`, zero flower emoji glyphs) and preserve the Track B `Epoché` objective firewall.
 - Keep `isDesktopOnly: false` and `styles.css` free of `!important` and `text-decoration` overrides.
-- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 16-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
+- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 18-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
 
 ## Pull Requests
 

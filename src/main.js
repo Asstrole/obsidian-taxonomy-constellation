@@ -6311,7 +6311,7 @@ class TaxonomyConstellationPlugin extends Plugin {
         id: "taxonomy-constellation",
         name: "Taxonomy Constellation",
         layer: 3,
-        version: this.manifest?.version || "1.12.1",
+        version: this.manifest?.version || "1.12.2",
         getHealth: () => this.getSuiteHealthStatus(),
         getAssetFolders,
         getChronicleLevelReport: getChronicle,
@@ -8349,7 +8349,7 @@ class TaxonomyConstellationPlugin extends Plugin {
         id: "constellation",
         label: "Constellation",
         active: true,
-        version: this.manifest?.version || "1.12.1",
+        version: this.manifest?.version || "1.12.2",
         tooltip: "Taxonomy Constellation active (cross-corpus Louvain clusters, Swanson A-B-C bridges & 5-Zone Murals)",
       },
       {

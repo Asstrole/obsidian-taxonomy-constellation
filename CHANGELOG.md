@@ -3,6 +3,10 @@
 All notable changes to **Taxonomy Constellation for Obsidian** (`obsidian-taxonomy-constellation`) are documented here.
 
 
+## [1.12.2] - 2026-12-29
+
+- Direct 1-click Zotero Desktop → Taxonomy Constellation & `.base` Synthesis Matrix (`L3`) deep-link protocol bridge (`obsidian://aporia-atelier?target=synthesis-matrix`).
+
 ## [1.12.1] - 2026-12-28
 
 - Unified header path chips & nav arrows on Synthesis Matrix, zero-`:has()` shared header CSS deduplication, 160 ms fast tooltips, 2-tier Aporia Orbs & unified L0-L5 Orb menu, and `[?]` modal help parity.

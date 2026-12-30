@@ -3,6 +3,10 @@
 All notable changes to **Taxonomy Constellation for Obsidian** (`obsidian-taxonomy-constellation`) are documented here.
 
 
+## [1.12.9] - 2026-12-31
+
+- 5-Lens Obsidian Bases Synthesis Matrix overhaul (2-way #tier/#prisma/#stance tag parity, Readiness SVG gauge, .md/.csv export, Dual-Open Passage Inspector), Constellation Avionics pass (14-candidate collision-free node labels, staggered Timeline Lightbox, 3-era Drift, persistent single-row drawer tabs, Dual-Open quote cards), and atomic Atelier Cart persistence.
+
 ## [1.12.8] - 2026-12-30
 
 - Universal [🛒] Share Kit 8-stage Coverage Annunciator & 6-Bay Package Builder Cockpit Bridge, itemized 00_Contents.md reader's guide, 88vh auto-fit Chart Lightbox, and letter/digit/camelCase IRB Shield hardening.

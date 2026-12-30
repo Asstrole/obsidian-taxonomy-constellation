@@ -951,6 +951,25 @@ class IndividualNotePickerModal extends Modal {
         head.createEl("strong", { text: `📝 ${cn.title}` });
         head.createSpan({ cls: "tct-pill", text: cn.key });
         if (exists) head.createSpan({ cls: "tct-pill is-good", text: "✓ Individual .md Ready" });
+        const cnOpenBtn = head.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "Open" });
+        cnOpenBtn.addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          this.close();
+          if (preview.matched) {
+            await this.plugin.openOrCreateIndividualNote(preview, { newWindow: false });
+          }
+        });
+        if (PipelineGuideUI && typeof PipelineGuideUI.pairButtonWithDualOpenPopout === "function") {
+          PipelineGuideUI.pairButtonWithDualOpenPopout(cnOpenBtn, {
+            winTip: `Open ${cn.title} in a floating pop-out window`,
+            onNewWindowOpen: async () => {
+              this.close();
+              if (preview.matched) {
+                await this.plugin.openOrCreateIndividualNote(preview, { newWindow: true });
+              }
+            },
+          });
+        }
         row.createSpan({
           cls: "setting-item-description",
           text: `~${cn.wordCount.toLocaleString()} words · lines ${cn.lineStart}–${cn.lineEnd} · clean scrubbed Markdown`,
@@ -958,7 +977,7 @@ class IndividualNotePickerModal extends Modal {
         row.addEventListener("click", async () => {
           this.close();
           if (preview.matched) {
-            await this.plugin.openOrCreateIndividualNote(preview);
+            await this.plugin.openOrCreateIndividualNote(preview, { newWindow: false });
           }
         });
       }
@@ -1019,11 +1038,20 @@ class IndividualNotePickerModal extends Modal {
       });
     }
 
-    const fullBtn = footer.createEl("button", { cls: "tct-btn", text: "📜 Open Full Source File" });
+    const fullBtn = footer.createEl("button", { type: "button", cls: "tct-btn", text: "📜 Open Full Source File" });
     fullBtn.addEventListener("click", async () => {
       this.close();
-      await this.plugin.openVaultPath(this.sourcePath);
+      await this.plugin.openVaultPath(this.sourcePath, { newWindow: false });
     });
+    if (PipelineGuideUI && typeof PipelineGuideUI.pairButtonWithDualOpenPopout === "function") {
+      PipelineGuideUI.pairButtonWithDualOpenPopout(fullBtn, {
+        winTip: `Open ${this.sourcePath} in a floating pop-out window`,
+        onNewWindowOpen: async () => {
+          this.close();
+          await this.plugin.openVaultPath(this.sourcePath, { newWindow: true });
+        },
+      });
+    }
 
     const closeBtn = footer.createEl("button", { cls: "tct-btn", text: "Close" });
     closeBtn.addEventListener("click", () => this.close());
@@ -2344,7 +2372,7 @@ class ConstellationView extends ItemView {
       trackB: null,
       activeProfiles: [],
       layout: null,
-      mode: "objective", // "objective" | "epoche"
+      mode: "unified", // "objective" | "epoche" | "unified"
       uvPinned: false,
       shiftHeld: false,
       slotFilter: "",
@@ -2356,7 +2384,8 @@ class ConstellationView extends ItemView {
       searchQuery: "",
       selectedEdgeId: null,
       selectedSourceId: null,
-      drawerMode: "overview", // "overview" | "edge" | "node" | "serendipity" | "reviewer2"
+      lastDetailKind: null,
+      drawerMode: "overview", // "overview" | "edge" | "node" | "serendipity" | "reviewer2" | "drift"
       serendipityRoll: null,
       serendipityVisited: [],
       serendipitySeed: 1,
@@ -2469,6 +2498,10 @@ class ConstellationView extends ItemView {
     if (this._milestoneSvgTimer) {
       clearTimeout(this._milestoneSvgTimer);
       this._milestoneSvgTimer = null;
+    }
+    if (typeof this._unbindBodyResizer === "function") {
+      this._unbindBodyResizer();
+      this._unbindBodyResizer = null;
     }
   }
 
@@ -2686,20 +2719,33 @@ class ConstellationView extends ItemView {
       this.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
     });
 
+    this.matrixQuickBtn = actionBar.createEl("button", { type: "button", cls: "tct-btn tct-matrix-btn", text: "⊞ Matrix" });
+    setObsTip(this.matrixQuickBtn, "Open companion Synthesis Matrix (.base) 5-lens corpus table");
+    this.matrixQuickBtn.addEventListener("click", () => {
+      this.plugin.openOrCreateSynthesisMatrixBase();
+    });
+
     const seg = actionBar.createDiv({ cls: "tct-segmented" });
-    this.btnObj = seg.createEl("button", { cls: "tct-seg-btn is-active", text: "🎯 Objective" });
+    this.btnObj = seg.createEl("button", { cls: "tct-seg-btn", text: "🎯 Objective" });
     setObsTip(this.btnObj, "Track A: Align corpus against active Research Objectives & Analytical Lenses");
     this.btnEpo = seg.createEl("button", { cls: "tct-seg-btn", text: "🔭 Epoché" });
     setObsTip(this.btnEpo, "Track B: Bracket all objectives to surface blind spots, uncited contradictions, and Swanson A-B-C bridges");
-    this.btnUni = seg.createEl("button", { cls: "tct-seg-btn", text: "🌌 Unified" });
+    this.btnUni = seg.createEl("button", { cls: "tct-seg-btn is-active", text: "🌌 Unified" });
     setObsTip(this.btnUni, "Unified view showing both Track A objectives and Track B blind spots simultaneously");
 
     this.btnObj.addEventListener("click", () => this.setMode("objective"));
     this.btnEpo.addEventListener("click", () => this.setMode("epoche"));
     this.btnUni.addEventListener("click", () => this.setMode("unified"));
 
-    this.uvBtn = actionBar.createEl("button", { cls: "tct-btn", text: "🌌 UV" });
-    setObsTip(this.uvBtn, "UV Blacklight (Hold Shift or toggle to fade routine citations and illuminate uncited invisible lines)");
+    this.uvBtn = actionBar.createEl("button", {
+      type: "button",
+      cls: "tct-btn tct-uv-rocker",
+      attr: { "aria-pressed": "false" },
+    });
+    this.uvBtn.createSpan({ cls: "tct-rocker-led" });
+    this.uvBtn.createSpan({ text: "UV" });
+    this.uvStateEl = this.uvBtn.createSpan({ cls: "tct-rocker-state", text: "OFF" });
+    setObsTip(this.uvBtn, "UV Blacklight Rocker (Hold Shift or toggle to fade routine citations and illuminate uncited invisible lines)");
     this.uvBtn.addEventListener("click", () => {
       this.state.uvPinned = !this.state.uvPinned;
       this.updateUvUi();
@@ -2726,6 +2772,8 @@ class ConstellationView extends ItemView {
         return;
       }
       this.state.selectedEdgeId = targetEdge.edgeId;
+      this.state.lastDetailKind = "edge";
+      this.state.drawerMode = "edge";
       this.drawCanvas();
       this.renderDrawer();
       this.plugin.insertDialecticalPairInActiveNote(targetEdge, this.state.corpus, pairBtn);
@@ -2862,6 +2910,28 @@ class ConstellationView extends ItemView {
       this.yearLabelEl.textContent = `≤ ${this.state.yearMax}`;
       this.drawCanvas();
     });
+    const timelinePopBtn = scrubWrap.createEl("button", {
+      type: "button",
+      cls: "tct-btn tct-btn-sm tct-timeline-popout-btn",
+      text: "⤢",
+    });
+    setObsTip(timelinePopBtn, "Pop out interactive Paradigm-Shift Timeline Chart Lightbox (Zoom, Pan, .svg, 2× .png & Share Kit)");
+    timelinePopBtn.addEventListener("click", () => {
+      if (!this.state.corpus || !this.state.offlineGraph) return;
+      if (PipelineGuideUI && typeof PipelineGuideUI.openAporiaChartLightbox === "function") {
+        PipelineGuideUI.openAporiaChartLightbox(this.app, {
+          title: `Paradigm-Shift Timeline — ${this.state.corpus.scopeLabel || "Constellation"}`,
+          fileNameBase: "Constellation_Paradigm_Timeline",
+          stageId: "l3",
+          collection: this.state.corpus.scopeLabel || "Taxonomy Constellation",
+          sourceEl: timelinePopBtn,
+          targetDoc: getDoc(this.containerEl),
+          getSvgForTheme: (th) => Core.renderParadigmTimelineSVG(this.state.corpus, this.state.offlineGraph, { theme: th }),
+        });
+      } else {
+        this.plugin.exportParadigmTimelineSvg(this.state);
+      }
+    });
 
     this.searchInput = controlsRight.createEl("input", {
       type: "search",
@@ -2898,10 +2968,92 @@ class ConstellationView extends ItemView {
     zFit.addEventListener("click", () => this.fitToView());
 
     this.legendBarEl = canvasPane.createDiv({ cls: "tct-legend-bar" });
+    const resizer = body.createDiv({
+      cls: "tct-body-resizer",
+      attr: {
+        role: "separator",
+        "aria-orientation": "vertical",
+        "aria-label": "Drag to resize graph canvas and provenance drawer (double-click to reset)",
+      },
+    });
+    setObsTip(resizer, "Drag to resize graph & provenance drawer · Double-click to reset");
     this.drawerEl = body.createDiv({ cls: "tct-drawer" });
+    this.bindBodyResizer(body, resizer);
 
     this.bindCanvasPointerEvents();
     this.bindStageResizeObserver();
+  }
+
+  bindBodyResizer(bodyEl, resizerEl) {
+    if (!bodyEl || !resizerEl || typeof resizerEl.addEventListener !== "function") return;
+    if (typeof this._unbindBodyResizer === "function") {
+      this._unbindBodyResizer();
+      this._unbindBodyResizer = null;
+    }
+    let drag = null;
+    const endResize = (ev) => {
+      if (!drag || (ev && ev.pointerId !== undefined && drag.id !== undefined && ev.pointerId !== drag.id)) return;
+      if (drag.id !== undefined && typeof resizerEl.releasePointerCapture === "function") {
+        try { resizerEl.releasePointerCapture(drag.id); } catch (_) {}
+      }
+      resizerEl.classList.remove("is-dragging");
+      bodyEl.classList.remove("is-resizing-split");
+      drag = null;
+      this.scheduleDrawCanvas();
+    };
+    const onMove = (ev) => {
+      if (!drag) return;
+      const bRect = bodyEl.getBoundingClientRect();
+      if (!bRect || bRect.width < 520) return;
+      const minDrawer = 280;
+      const maxDrawer = Math.max(minDrawer + 40, Math.round(bRect.width * 0.62));
+      const desired = Math.round(bRect.right - ev.clientX);
+      const clamped = Math.max(minDrawer, Math.min(maxDrawer, desired));
+      bodyEl.classList.add("has-custom-split");
+      setCssVar(bodyEl, "--tct-drawer-w", `${clamped}px`);
+      this.scheduleDrawCanvas();
+    };
+    const onDown = (ev) => {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      ev.preventDefault();
+      drag = { id: ev.pointerId };
+      resizerEl.classList.add("is-dragging");
+      bodyEl.classList.add("is-resizing-split");
+      if (ev.pointerId !== undefined && typeof resizerEl.setPointerCapture === "function") {
+        try { resizerEl.setPointerCapture(ev.pointerId); } catch (_) {}
+      }
+    };
+    const onDbl = () => {
+      bodyEl.classList.remove("has-custom-split");
+      if (bodyEl.style && typeof bodyEl.style.removeProperty === "function") {
+        bodyEl.style.removeProperty("--tct-drawer-w");
+      }
+      this.scheduleDrawCanvas();
+    };
+    const hostWin = (bodyEl.ownerDocument && bodyEl.ownerDocument.defaultView) || (typeof window !== "undefined" ? window : null);
+    if (typeof resizerEl.addEventListener === "function") {
+      resizerEl.addEventListener("pointerdown", onDown);
+      resizerEl.addEventListener("pointermove", onMove);
+      resizerEl.addEventListener("pointerup", endResize);
+      resizerEl.addEventListener("pointercancel", endResize);
+      resizerEl.addEventListener("dblclick", onDbl);
+    }
+    if (hostWin && typeof hostWin.addEventListener === "function") {
+      hostWin.addEventListener("blur", endResize);
+    }
+    this._unbindBodyResizer = () => {
+      endResize();
+      if (typeof resizerEl.removeEventListener === "function") {
+        resizerEl.removeEventListener("pointerdown", onDown);
+        resizerEl.removeEventListener("pointermove", onMove);
+        resizerEl.removeEventListener("pointerup", endResize);
+        resizerEl.removeEventListener("pointercancel", endResize);
+        resizerEl.removeEventListener("dblclick", onDbl);
+      }
+      if (hostWin && typeof hostWin.removeEventListener === "function") {
+        hostWin.removeEventListener("blur", endResize);
+      }
+    };
   }
 
   triggerMilestoneBannerShimmer(aphorismText) {
@@ -2950,6 +3102,7 @@ class ConstellationView extends ItemView {
     this.state.selectedEdgeId = null;
     this.state.selectedSourceId = null;
     this.state.selectedGhostId = null;
+    this.state.lastDetailKind = null;
     this.state.stanceFilter = "all";
     this.state.snowballResult = null;
     this.state.showSnowballGhosts = false;
@@ -3025,6 +3178,10 @@ class ConstellationView extends ItemView {
   updateUvUi() {
     const active = this.isUvActive();
     this.uvBtn?.classList?.toggle("is-uv-on", active);
+    if (this.uvBtn && typeof this.uvBtn.setAttribute === "function") {
+      this.uvBtn.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+    if (this.uvStateEl) this.uvStateEl.textContent = active ? "ON" : "OFF";
     this.uvBannerEl?.classList?.toggle("is-hidden", !active);
   }
 
@@ -3039,7 +3196,7 @@ class ConstellationView extends ItemView {
       const compactScope = isDemo
         ? "Demo"
         : (fullScope.replace(/\s*\([^)]*\)\s*$/g, "").trim() || fullScope);
-      this.scopeBtn.textContent = `📂 ${compactScope}`;
+      this.scopeBtn.textContent = `📂 Scope: ${compactScope}`;
       setObsTip(this.scopeBtn, `Active Scope: ${fullScope} — Click to switch corpus scope`);
       this.demoQuickBtn?.classList?.toggle("is-active", isDemo);
     }
@@ -3048,8 +3205,12 @@ class ConstellationView extends ItemView {
     this.updateBrandPill();
     if (this.healthBadge) {
       const r2 = g.reviewer2;
+      const toneCls = r2 && r2.fatalCount > 0 ? "is-fatal" : r2 && r2.vulnerableCount > 0 ? "is-warn" : "is-good";
+      this.healthBadge.className = `tct-health-badge is-compact ${toneCls}`;
       this.healthBadge.textContent =
-        r2 && r2.fatalCount > 0 ? `⚠️ ${r2.fatalCount} Critique${r2.fatalCount === 1 ? "" : "s"}` : `✅ ${c.sources.length} Sources · ${c.atoms.length} Atoms`;
+        r2 && r2.fatalCount > 0
+          ? `⚠ ${r2.fatalCount} CRITIQUE${r2.fatalCount === 1 ? "" : "S"}`
+          : `${c.sources.length} SRC · ${c.atoms.length} ATOMS`;
     }
 
     if (this.yearInput) {
@@ -3383,7 +3544,7 @@ class ConstellationView extends ItemView {
     const mode = this.state.mode;
     const sf = this.state.stanceFilter || "all";
     return (g.discoveryEdges || []).filter((e) => {
-      if (mode !== "unified" && Array.isArray(e.tracks) && !e.tracks.includes(mode)) return false;
+      if (sf === "all" && mode !== "unified" && Array.isArray(e.tracks) && !e.tracks.includes(mode)) return false;
       if (sf !== "all" && Core.classifyEdgeStance(e).stance !== sf) return false;
       return true;
     });
@@ -3582,7 +3743,14 @@ class ConstellationView extends ItemView {
       const cy = (y1 + y2) / 2 + curveLift * m.scale;
 
       let alpha = gram.alpha;
-      if (uv) alpha = e.isInvisible ? 1.0 : 0.05;
+      const lampArmed = Boolean(this.state.stanceFilter && this.state.stanceFilter !== "all");
+      if (uv) {
+        alpha = e.isInvisible ? 1.0 : 0.06;
+      } else if (lampArmed) {
+        alpha = 0.96;
+      } else {
+        alpha = Math.max(Number(gram.alpha) || 0.55, e.isInvisible ? 0.78 : 0.52);
+      }
       if (!visA || !visB) alpha *= 0.2;
       if (selected) alpha = 1.0;
 
@@ -3596,7 +3764,8 @@ class ConstellationView extends ItemView {
       } else {
         ctx.strokeStyle = gram.color;
       }
-      ctx.lineWidth = (selected ? gram.width + 1.6 : gram.width) * Math.max(0.8, Math.min(1.4, m.scale));
+      const baseEdgeW = Math.max(1.75, Number(gram.width) || 1.8);
+      ctx.lineWidth = (selected ? baseEdgeW + 1.6 : lampArmed ? baseEdgeW + 0.6 : baseEdgeW) * Math.max(0.85, Math.min(1.4, m.scale));
       ctx.setLineDash(gram.dash || []);
       if ((uv && e.isInvisible) || e.kind === "swanson-abc" || e.kind === "manual-link" || selected) {
         ctx.shadowColor = gram.color;
@@ -3627,9 +3796,9 @@ class ConstellationView extends ItemView {
     }
 
     // 2a. Collision-guarded floating midpoint pills (selected edge always wins)
+    const placedPillBoxes = [];
     if (pendingPills.length) {
       pendingPills.sort((a, b) => (b.selected ? 1 : 0) - (a.selected ? 1 : 0) || b.score - a.score);
-      const placedPillBoxes = [];
       ctx.save();
       ctx.font = "700 10.5px Inter, sans-serif";
       ctx.textAlign = "center";
@@ -3689,8 +3858,26 @@ class ConstellationView extends ItemView {
       }
     }
 
-    // 3. Multi-Ring Taxonomy Paper Nodes (with screen-space label de-collision)
+    // 3. Multi-Ring Taxonomy Paper Nodes (with screen-space label collision separation)
     const placedLabels = [];
+    for (const c of layout.clusters || []) {
+      const [csx, csy] = this.worldToScreen(c.x, c.y, m);
+      if (!Number.isFinite(csx) || !Number.isFinite(csy)) continue;
+      const clusterHeading = String(c.label || "").slice(0, 38);
+      const hw = (ctx.measureText(clusterHeading).width || 80) / 2;
+      const hx = Math.max(hw + 10, Math.min(m.cssW - hw - 10, csx));
+      const hy = csy - Math.max(36, c.radius * m.scale) - 6;
+      placedLabels.push([hx - hw - 4, hy - 12, hx + hw + 4, hy + 4]);
+    }
+    for (const pb of placedPillBoxes) {
+      placedLabels.push([pb.x - 2, pb.y - 2, pb.x + pb.w + 2, pb.y + pb.h + 2]);
+    }
+    const nodeCircleBoxes = layout.nodes.map((nd) => {
+      const [nx, ny] = this.worldToScreen(nd.x, nd.y, m);
+      const nr = (nd.rIn * Math.max(0.75, Math.min(1.35, m.scale))) + 8;
+      return { id: nd.sourceId, box: [nx - nr, ny - nr, nx + nr, ny + nr] };
+    });
+
     const labelPrioritySet = new Map();
     for (const ln of layout.nodes) {
       const ls = srcById.get(ln.sourceId);
@@ -3701,24 +3888,73 @@ class ConstellationView extends ItemView {
         ((ls && ls.totalAtoms) || 0);
       labelPrioritySet.set(ln.sourceId, prio);
     }
-    const labelAllowed = new Set();
+    const labelPlacementById = new Map();
+    const forceShowAll = layout.nodes.length <= 28;
     const sortedForLabels = layout.nodes
       .slice()
       .sort((a, b) => (labelPrioritySet.get(b.sourceId) || 0) - (labelPrioritySet.get(a.sourceId) || 0));
     ctx.save();
     ctx.font = "600 11.5px Inter, sans-serif";
+    const overlapArea = (a, b) => {
+      const ox = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
+      const oy = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+      return ox * oy;
+    };
     for (const ln of sortedForLabels) {
       const ls = srcById.get(ln.sourceId);
       if (!ls) continue;
       const [lx, ly] = this.worldToScreen(ln.x, ln.y, m);
       const lrIn = ln.rIn * Math.max(0.75, Math.min(1.35, m.scale));
       const tw = ctx.measureText(String(ln.label || "")).width;
-      const rect = [lx - tw / 2 - 4, ly + lrIn + 12, lx + tw / 2 + 4, ly + lrIn + 28];
-      const alwaysShow = this.state.selectedSourceId === ln.sourceId || this.state.hoveredSourceId === ln.sourceId;
-      const collides = placedLabels.some((r) => !(rect[2] < r[0] || rect[0] > r[2] || rect[3] < r[1] || rect[1] > r[3]));
-      if (alwaysShow || !collides) {
-        labelAllowed.add(ln.sourceId);
-        placedLabels.push(rect);
+      const alwaysShow = forceShowAll || this.state.selectedSourceId === ln.sourceId || this.state.hoveredSourceId === ln.sourceId;
+      const sideX = lrIn + tw / 2 + 12;
+      const diagX = Math.round(tw * 0.42 + lrIn * 0.7);
+      const candidates = [
+        { dx: 0, dy: lrIn + 12, leader: false },
+        { dx: 0, dy: -(lrIn + 24), leader: false },
+        { dx: -diagX, dy: lrIn + 14, leader: false },
+        { dx: diagX, dy: lrIn + 14, leader: false },
+        { dx: -diagX, dy: -(lrIn + 24), leader: false },
+        { dx: diagX, dy: -(lrIn + 24), leader: false },
+        { dx: -sideX, dy: -7, leader: true },
+        { dx: sideX, dy: -7, leader: true },
+        { dx: 0, dy: lrIn + 30, leader: true },
+        { dx: 0, dy: -(lrIn + 40), leader: true },
+        { dx: -diagX, dy: lrIn + 32, leader: true },
+        { dx: diagX, dy: lrIn + 32, leader: true },
+        { dx: 0, dy: lrIn + 48, leader: true },
+        { dx: 0, dy: -(lrIn + 56), leader: true },
+      ];
+      let chosen = null;
+      let bestFallback = null;
+      let bestPenalty = Infinity;
+      for (let ci = 0; ci < candidates.length; ci++) {
+        const cand = candidates[ci];
+        const cxLbl = Math.max(tw / 2 + 6, Math.min(m.cssW - tw / 2 - 6, lx + cand.dx));
+        const cyLbl = Math.max(6, Math.min(m.cssH - 18, ly + cand.dy));
+        const rect = [cxLbl - tw / 2 - 4, cyLbl - 2, cxLbl + tw / 2 + 4, cyLbl + 15];
+        let lblOverlap = 0;
+        for (const r of placedLabels) lblOverlap += overlapArea(rect, r);
+        let nodeOverlap = 0;
+        for (const nb of nodeCircleBoxes) {
+          if (nb.id !== ln.sourceId) nodeOverlap += overlapArea(rect, nb.box);
+        }
+        if (lblOverlap === 0 && nodeOverlap === 0) {
+          chosen = { x: cxLbl, y: cyLbl, tw, rect, leader: cand.leader };
+          break;
+        }
+        const penalty = lblOverlap * 4 + nodeOverlap * 6 + ci * 12;
+        if (penalty < bestPenalty) {
+          bestPenalty = penalty;
+          bestFallback = { x: cxLbl, y: cyLbl, tw, rect, leader: cand.leader };
+        }
+      }
+      if (!chosen && alwaysShow && bestFallback) {
+        chosen = bestFallback;
+      }
+      if (chosen) {
+        labelPlacementById.set(ln.sourceId, chosen);
+        placedLabels.push(chosen.rect);
       }
     }
     ctx.restore();
@@ -3821,12 +4057,32 @@ class ConstellationView extends ItemView {
       const glyph = n.isBroker ? "★" : s.methodProfile?.isMetaOrReview ? "⚖" : String(s.totalAtoms || 0);
       ctx.fillText(glyph, sx, sy);
 
-      // Node Author (Year) Label (skip secondary colliding labels at tight zoom/width)
-      if (labelAllowed.has(n.sourceId)) {
+      // Node Author (Year) Label (collision-separated)
+      const placedLbl = labelPlacementById.get(n.sourceId);
+      if (placedLbl) {
+        if (placedLbl.leader && typeof ctx.lineTo === "function") {
+          ctx.save();
+          ctx.strokeStyle = mutedText;
+          ctx.globalAlpha = 0.48;
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(sx, placedLbl.y < sy ? sy - rIn - 6 : sy + rIn + 6);
+          ctx.lineTo(placedLbl.x, placedLbl.y < sy ? placedLbl.y + 13 : placedLbl.y - 1);
+          ctx.stroke();
+          ctx.restore();
+        }
+        const bw = (placedLbl.tw || ctx.measureText(n.label).width) + 8;
+        ctx.save();
+        ctx.fillStyle = isDark ? "rgba(7, 10, 19, 0.82)" : "rgba(248, 250, 252, 0.88)";
+        ctx.beginPath();
+        if (typeof ctx.roundRect === "function") ctx.roundRect(placedLbl.x - bw / 2, placedLbl.y - 1.5, bw, 15, 4);
+        else ctx.rect(placedLbl.x - bw / 2, placedLbl.y - 1.5, bw, 15);
+        ctx.fill();
+        ctx.restore();
         ctx.fillStyle = fgText;
         ctx.font = "600 11.5px Inter, sans-serif";
         ctx.textBaseline = "top";
-        ctx.fillText(n.label, sx, sy + rIn + 14);
+        ctx.fillText(n.label, placedLbl.x, placedLbl.y);
       }
       ctx.restore();
     }
@@ -4155,6 +4411,61 @@ class ConstellationView extends ItemView {
 
   // ── Right Dual-Quote Provenance Drawer Rendering ──────────────────────────
 
+  formatCleanMethodAndPageMeta(mp, rawPageLabel) {
+    const parts = [];
+    if (mp && typeof mp === "object") {
+      const dm = Core.formatStudyDesignMeta ? Core.formatStudyDesignMeta(mp.designClass) : null;
+      const cleanDesign = dm && !dm.isEmpty
+        ? dm.label
+        : (mp.designClass && !/^(?:unknown|unclassified|unspecified|none|null)$/i.test(String(mp.designClass).trim())
+            ? String(mp.designClass).trim()
+            : "");
+      if (cleanDesign) {
+        parts.push(`${cleanDesign}${mp.sampleN ? ` (N=${mp.sampleN})` : ""}`);
+      } else if (mp.sampleN) {
+        parts.push(`N=${mp.sampleN}`);
+      }
+    }
+    const cleanPg = Core.normalizeExtractedPageLabel
+      ? Core.normalizeExtractedPageLabel(rawPageLabel)
+      : String(rawPageLabel || "").trim();
+    if (cleanPg) {
+      parts.push(`p. ${cleanPg}`);
+    }
+    return parts.join(" · ");
+  }
+
+  formatCleanPaperHeaderMeta(mp, sm) {
+    const parts = [];
+    if (mp && typeof mp === "object") {
+      const rawPar = String(mp.paradigm || "").trim();
+      const dm = Core.formatStudyDesignMeta ? Core.formatStudyDesignMeta(mp.designClass) : null;
+      const cleanPar = rawPar && !/^(?:unknown|unclassified|unspecified|none|null)$/i.test(rawPar)
+        ? rawPar
+        : (dm && !dm.isEmpty && dm.paradigm ? dm.paradigm : "");
+      const cleanDesign = dm && !dm.isEmpty
+        ? dm.fullLabel || dm.label
+        : (mp.designClass && !/^(?:unknown|unclassified|unspecified|none|null)$/i.test(String(mp.designClass).trim())
+            ? String(mp.designClass).trim()
+            : "");
+      if (cleanPar && cleanDesign && cleanPar.toLowerCase() !== cleanDesign.toLowerCase()) {
+        parts.push(cleanPar);
+        parts.push(`${cleanDesign}${mp.sampleN ? ` (N=${mp.sampleN})` : ""}`);
+      } else if (cleanDesign) {
+        parts.push(`${cleanDesign}${mp.sampleN ? ` (N=${mp.sampleN})` : ""}`);
+      } else if (cleanPar) {
+        parts.push(`${cleanPar}${mp.sampleN ? ` (N=${mp.sampleN})` : ""}`);
+      } else if (mp.sampleN) {
+        parts.push(`N=${mp.sampleN}`);
+      }
+    }
+    if (sm && typeof sm === "object") {
+      parts.push(`Betweenness ${sm.betweenness || 0}`);
+      parts.push(`Maverick ${sm.maverickScore || 0}`);
+    }
+    return parts.join(" · ");
+  }
+
   renderQuoteCard(parent, atom, source) {
     const card = parent.createDiv({ cls: "tct-card tct-quote-card" });
     setCssVar(card, "--tct-slot-border", atom.slotHex || "#2ea8e5");
@@ -4163,9 +4474,13 @@ class ConstellationView extends ItemView {
     appendSwatchDot(left, atom.slotHex);
     left.createEl("strong", { text: `${atom.slotName} · ${source ? source.displayAuthorYear : atom.citekey}` });
     const mp = source && source.methodProfile;
-    meta.createSpan({
-      text: `${mp ? `${mp.designClass}${mp.sampleN ? ` (N=${mp.sampleN})` : ""}` : ""}${atom.pageLabel ? ` · p. ${atom.pageLabel}` : ""}`,
-    });
+    const cleanPg = Core.normalizeExtractedPageLabel
+      ? Core.normalizeExtractedPageLabel(atom.pageLabel)
+      : String(atom.pageLabel || "").trim();
+    const rightMetaTxt = this.formatCleanMethodAndPageMeta(mp, cleanPg);
+    if (rightMetaTxt) {
+      meta.createSpan({ text: rightMetaTxt });
+    }
 
     // Verbatim quote (underlining anchorSubphrase cleanly with border-bottom class, never text-decoration)
     const qEl = card.createDiv({ cls: "tct-quote-text" });
@@ -4198,29 +4513,203 @@ class ConstellationView extends ItemView {
       }
     }
 
-    // Unbroken Dual Jump Buttons ([📄 Open PDF] + [📝 Open Note])
+    // Unbroken Dual Jump Buttons ([📄 Open PDF | ⧉] + [📝 Open Note | ⧉])
     const actions = card.createDiv({ cls: "tct-card-actions" });
     const pdfUri = this.plugin.resolveBestPdfUri(atom, source);
     if (pdfUri) {
       const isDemoJump = this.plugin.isDemoUriOrAtom(pdfUri, atom, source);
-      const pdfBtn = actions.createEl("button", { cls: "tct-btn tct-btn-sm", text: `📄 Open PDF${atom.pageLabel ? ` (p. ${atom.pageLabel})` : ""}` });
+      const pdfBtn = actions.createEl("button", {
+        type: "button",
+        cls: "tct-btn tct-btn-sm",
+        text: `📄 Open PDF${cleanPg ? ` (p. ${cleanPg})` : ""}`,
+      });
       setObsTip(
         pdfBtn,
         isDemoJump
           ? "Preview bundled Starter Demo passage (no local Zotero PDF for synthetic demo papers)"
           : `Jump directly to highlighted annotation: ${pdfUri}`
       );
-      pdfBtn.addEventListener("click", () => this.plugin.openExternalUri(pdfUri, { atom, source, view: this }));
+      pdfBtn.addEventListener("click", () => this.plugin.openExternalUri(pdfUri, { atom, source, view: this, newWindow: false }));
+      if (!isDemoJump && PipelineGuideUI && typeof PipelineGuideUI.pairButtonWithDualOpenPopout === "function") {
+        PipelineGuideUI.pairButtonWithDualOpenPopout(pdfBtn, {
+          winTip: `Open PDF${cleanPg ? ` (p. ${cleanPg})` : ""} in a floating Zotero Desk Reader window`,
+          onNewWindowOpen: () => this.plugin.openExternalUri(pdfUri, { atom, source, view: this, newWindow: true }),
+        });
+      }
     }
     if (atom.locator?.notePath) {
-      const noteBtn = actions.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📝 Open Note" });
+      const noteBtn = actions.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "📝 Open Note" });
       setObsTip(
         noteBtn,
         this.plugin.settings.noteOpenMode !== "full"
           ? `Open clean individual note for this passage (auto-extracts child notes from monolithic ZotFlow files without touching the original)`
           : `Open ${atom.locator.notePath}${atom.locator.lineStart ? ` at line ${atom.locator.lineStart}` : ""}`
       );
-      noteBtn.addEventListener("click", () => this.plugin.openNoteAtAtom(atom, source));
+      noteBtn.addEventListener("click", () => this.plugin.openNoteAtAtom(atom, source, { newWindow: false }));
+      if (PipelineGuideUI && typeof PipelineGuideUI.pairButtonWithDualOpenPopout === "function") {
+        PipelineGuideUI.pairButtonWithDualOpenPopout(noteBtn, {
+          winTip: `Open ${atom.locator.notePath}${atom.locator.lineStart ? ` at line ${atom.locator.lineStart}` : ""} in a floating pop-out window`,
+          onNewWindowOpen: () => this.plugin.openNoteAtAtom(atom, source, { newWindow: true }),
+        });
+      }
+    }
+  }
+
+  isConstellationDeliverableStaged(deliverableId) {
+    if (!deliverableId || !PipelineGuideUI || typeof PipelineGuideUI.getObsidianShareKitCartStore !== "function") {
+      return false;
+    }
+    try {
+      const shareStore = PipelineGuideUI.getObsidianShareKitCartStore(this.app);
+      const items = (shareStore && Array.isArray(shareStore.items) && shareStore.items) || [];
+      return items.some((it) => it && (it.id === deliverableId || it.path === deliverableId));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  syncConstellationShareToggleBtn(btn, deliverableId, unloadedTip) {
+    if (!btn) return;
+    const staged = this.isConstellationDeliverableStaged(deliverableId);
+    btn.classList.add("aa-share-toggle-btn");
+    btn.classList.toggle("is-loaded-toggle", staged);
+    btn.setAttribute("aria-pressed", staged ? "true" : "false");
+    btn.textContent = staged ? "✓ Share Kit" : "🎁 + Share Kit";
+    setObsTip(
+      btn,
+      staged
+        ? "Loaded in Colleague Share Kit (🛒 Mode 1) — Click again to unload (Shift+Click to open drawer)"
+        : `${unloadedTip} (Shift+Click to open drawer)`
+    );
+  }
+
+  async toggleConstellationDeliverableInShareKit({ id, title, fileName, content, sourceEl, openDrawer = false, unloadedTip = "" }) {
+    if (!PipelineGuideUI) return;
+    const hostDoc = (sourceEl && sourceEl.ownerDocument) || getDoc(this.containerEl);
+    if (this.isConstellationDeliverableStaged(id)) {
+      if (openDrawer && typeof PipelineGuideUI.openCaptureCartDrawer === "function") {
+        PipelineGuideUI.openCaptureCartDrawer(this.app, {
+          compartment: "share",
+          targetDoc: hostDoc,
+          sourcePluginId: "taxonomy-constellation",
+          sourcePluginName: "Taxonomy Constellation",
+        });
+        return;
+      }
+      if (typeof PipelineGuideUI.unstageUniversalShareKitAssets === "function") {
+        PipelineGuideUI.unstageUniversalShareKitAssets(this.app, [id]);
+      }
+      this.syncConstellationShareToggleBtn(sourceEl, id, unloadedTip);
+      if (typeof PipelineGuideUI.showWindowAwareNotice === "function") {
+        PipelineGuideUI.showWindowAwareNotice(hostDoc, `Unloaded ${fileName} from Colleague Share Kit.`);
+      }
+      return;
+    }
+    if (typeof PipelineGuideUI.stageUniversalShareKitAssets !== "function") return;
+    let scrubbed = String(content || "");
+    if (this.plugin && typeof this.plugin.getFailClosedIrbExportScrubber === "function") {
+      const scrubber = await this.plugin.getFailClosedIrbExportScrubber();
+      if (scrubber) scrubbed = scrubber.scrubStr(scrubbed);
+    }
+    await PipelineGuideUI.stageUniversalShareKitAssets(
+      this.app,
+      [
+        {
+          id,
+          title,
+          fileName,
+          ext: ".md",
+          category: "L3 Constellation Synthesis (.md)",
+          stageId: "l3",
+          content: scrubbed,
+          virtualTextContent: scrubbed,
+          sizeBytes: scrubbed.length,
+        },
+      ],
+      {
+        openCartDrawer: Boolean(openDrawer),
+        sourceEl: sourceEl || this.containerEl,
+        targetDoc: hostDoc,
+        sourceLabel: "Taxonomy Constellation",
+        stageId: "l3",
+      }
+    );
+    this.syncConstellationShareToggleBtn(sourceEl, id, unloadedTip);
+    if (!openDrawer && typeof PipelineGuideUI.showWindowAwareNotice === "function") {
+      PipelineGuideUI.showWindowAwareNotice(hostDoc, `🎁 Staged ${fileName} in Colleague Share Kit!`);
+    }
+  }
+
+  resolveActiveDetailTabMeta() {
+    const pref = this.state.drawerMode;
+    const order = [pref, this.state.lastDetailKind, "node", "edge", "serendipity", "ghost"];
+    for (const kind of order) {
+      if (kind === "edge" && this.state.selectedEdgeId) {
+        return { id: "edge", label: "⚡ Arc", clear: () => { this.state.selectedEdgeId = null; if (this.state.lastDetailKind === "edge") this.state.lastDetailKind = null; } };
+      }
+      if (kind === "node" && this.state.selectedSourceId) {
+        return { id: "node", label: "📄 Paper", clear: () => { this.state.selectedSourceId = null; if (this.state.lastDetailKind === "node") this.state.lastDetailKind = null; } };
+      }
+      if (kind === "serendipity" && this.state.serendipityRoll) {
+        return { id: "serendipity", label: "🎲 Dice", clear: () => { this.state.serendipityRoll = null; if (this.state.lastDetailKind === "serendipity") this.state.lastDetailKind = null; } };
+      }
+      if (kind === "ghost" && this.state.selectedGhostId) {
+        return { id: "ghost", label: "👻 Pillar", clear: () => { this.state.selectedGhostId = null; if (this.state.lastDetailKind === "ghost") this.state.lastDetailKind = null; } };
+      }
+    }
+    return null;
+  }
+
+  renderDrawerMasterTabs(el) {
+    const mode = this.state.drawerMode || "overview";
+    if (mode === "edge" || mode === "node" || mode === "serendipity" || mode === "ghost") {
+      this.state.lastDetailKind = mode;
+    }
+    const tabBar = el.createDiv({ cls: "tct-drawer-tabs", attr: { role: "tablist" } });
+    const baseTabs = [
+      { id: "overview", label: "⊞ Overview", tip: "Epistemic Readiness Annunciator, Toulmin Stance Map & Top Discovery Arcs" },
+      { id: "reviewer2", label: "🦉 Rev #2", tip: "Reviewer #2 — Deterministic Methodological Stress-Test & Hostile Referee Defense" },
+      { id: "drift", label: "⏳ Drift", tip: "Chronological Paradigm Drift across publication eras" },
+    ];
+    for (const tb of baseTabs) {
+      const btn = tabBar.createEl("button", {
+        type: "button",
+        cls: `tct-drawer-tab${mode === tb.id ? " is-active" : ""}`,
+        text: tb.label,
+        attr: { role: "tab", "aria-selected": mode === tb.id ? "true" : "false" },
+      });
+      setObsTip(btn, tb.tip);
+      btn.addEventListener("click", () => {
+        this.state.drawerMode = tb.id;
+        this.renderDrawer();
+      });
+    }
+    const detailMeta = this.resolveActiveDetailTabMeta();
+    if (detailMeta) {
+      const isDetailActive = mode === detailMeta.id;
+      const wrap = tabBar.createDiv({ cls: `tct-drawer-tab is-detail${isDetailActive ? " is-active" : ""}` });
+      const lblBtn = wrap.createEl("button", {
+        type: "button",
+        cls: "tct-drawer-tab-lbl-btn",
+        text: detailMeta.label,
+        attr: { role: "tab", "aria-selected": isDetailActive ? "true" : "false" },
+      });
+      lblBtn.addEventListener("click", () => {
+        this.state.drawerMode = detailMeta.id;
+        this.state.lastDetailKind = detailMeta.id;
+        this.renderDrawer();
+      });
+      const xBtn = wrap.createEl("button", { type: "button", cls: "tct-drawer-tab-x", text: "×" });
+      setObsTip(xBtn, "Close detail tab and return to Corpus Overview");
+      xBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        detailMeta.clear();
+        if (this.state.drawerMode === detailMeta.id) {
+          this.state.drawerMode = "overview";
+        }
+        this.drawCanvas();
+        this.renderDrawer();
+      });
     }
   }
 
@@ -4228,6 +4717,7 @@ class ConstellationView extends ItemView {
     const el = this.drawerEl;
     if (!el || !this.state.corpus || !this.state.offlineGraph) return;
     el.empty();
+    this.renderDrawerMasterTabs(el);
 
     const { corpus, offlineGraph } = this.state;
     const srcById = new Map(corpus.sources.map((s) => [s.sourceId, s]));
@@ -4239,7 +4729,7 @@ class ConstellationView extends ItemView {
       if (edge) {
         const head = el.createDiv({ cls: "tct-drawer-head" });
         head.createEl("h3", { cls: "tct-drawer-title", text: edge.title });
-        head.createSpan({ cls: "tct-pill", text: edge.isInvisible ? "Invisible Line" : "Cited" });
+        head.createSpan({ cls: "tct-pill", text: edge.isInvisible ? "INVISIBLE ARC" : "CITED" });
 
         // Methodological & Temporal Guard Chips
         const chips = el.createDiv({ cls: "tct-header-group" });
@@ -4252,7 +4742,7 @@ class ConstellationView extends ItemView {
         const sRow = el.createDiv({ cls: "tct-stance-pills" });
         const sPill = sRow.createSpan({ cls: "tct-pill" });
         appendSwatchDot(sPill, stanceInfo.color);
-        sPill.createSpan({ text: `Stance: ${stanceInfo.label}` });
+        sPill.createSpan({ text: `STANCE · ${stanceInfo.label}` });
 
         // "Why Flat Embeddings Miss This" strip
         const contrast = el.createDiv({ cls: "tct-contrast-strip" });
@@ -4285,11 +4775,11 @@ class ConstellationView extends ItemView {
           sum.appendText(" Slot 6 Methodological Comparison");
           det.createDiv({
             cls: "setting-item-description",
-            text: `${srcA.displayAuthorYear}: ${srcA.methodProfile?.paradigm} · ${srcA.methodProfile?.designClass}${srcA.methodProfile?.sampleN ? ` (N=${srcA.methodProfile.sampleN})` : ""}`,
+            text: `${srcA.displayAuthorYear}: ${this.formatCleanPaperHeaderMeta(srcA.methodProfile, null) || "Method profile unspecified"}`,
           });
           det.createDiv({
             cls: "setting-item-description",
-            text: `${srcB.displayAuthorYear}: ${srcB.methodProfile?.paradigm} · ${srcB.methodProfile?.designClass}${srcB.methodProfile?.sampleN ? ` (N=${srcB.methodProfile.sampleN})` : ""}`,
+            text: `${srcB.displayAuthorYear}: ${this.formatCleanPaperHeaderMeta(srcB.methodProfile, null) || "Method profile unspecified"}`,
           });
         }
 
@@ -4297,6 +4787,24 @@ class ConstellationView extends ItemView {
         const bar = el.createDiv({ cls: "tct-card-actions" });
         const insBtn = bar.createEl("button", { cls: "tct-btn tct-btn-sm is-primary", text: "📌 Insert Dialectical Pair" });
         insBtn.addEventListener("click", () => this.plugin.insertDialecticalPairInActiveNote(edge, corpus, insBtn));
+
+        const safeSlug = String(edge.edgeId || "pair").replace(/[^a-zA-Z0-9_-]+/g, "_");
+        const pairDelivId = `virtual:constellation-pair:${safeSlug}`;
+        const pairTip = "Stage this dual-quote Dialectical Pair (.md) in Colleague Share Kit (🛒 Mode 1)";
+        const sharePairBtn = bar.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm tct-share-kit-btn aa-share-toggle-btn" });
+        this.syncConstellationShareToggleBtn(sharePairBtn, pairDelivId, pairTip);
+        sharePairBtn.addEventListener("click", (ev) => {
+          const md = Core.formatDialecticalPairCalloutMD(edge, corpus);
+          void this.toggleConstellationDeliverableInShareKit({
+            id: pairDelivId,
+            title: `Dialectical Pair — ${edge.title || safeSlug}`,
+            fileName: `Dialectical_Pair_${safeSlug}.md`,
+            content: md,
+            sourceEl: sharePairBtn,
+            openDrawer: Boolean(ev && ev.shiftKey),
+            unloadedTip: pairTip,
+          });
+        });
 
         const hydBtn = bar.createEl("button", { cls: "tct-btn tct-btn-sm", text: "⚓ Persist ^block Anchors" });
         hydBtn.addEventListener("click", () => this.plugin.hydrateAtomsInVault([atomA, atomB].filter(Boolean)));
@@ -4321,41 +4829,58 @@ class ConstellationView extends ItemView {
         const sm = offlineGraph.sourceMetrics[s.sourceId] || {};
         const head = el.createDiv({ cls: "tct-drawer-head" });
         head.createEl("h3", { cls: "tct-drawer-title", text: s.displayAuthorYear });
-        if (sm.isMaverick) head.createSpan({ cls: "tct-pill is-warn", text: "👻 Maverick" });
-        else if (sm.isBroker) head.createSpan({ cls: "tct-pill is-good", text: "★ Broker" });
+        if (sm.isMaverick) head.createSpan({ cls: "tct-pill is-warn", text: "★ MAVERICK" });
+        else if (sm.isBroker) head.createSpan({ cls: "tct-pill is-good", text: "★ BROKER" });
 
         const info = el.createDiv({ cls: "tct-card" });
         info.createEl("strong", { text: s.title });
         info.createDiv({
           cls: "setting-item-description",
-          text: `${s.methodProfile?.paradigm || ""} · ${s.methodProfile?.designClass || ""}${s.methodProfile?.sampleN ? ` (N=${s.methodProfile.sampleN})` : ""} · Betweenness ${sm.betweenness || 0} · Maverick ${sm.maverickScore || 0}`,
+          text: this.formatCleanPaperHeaderMeta(s.methodProfile, sm),
         });
         if (s.mergedVariantIds && s.mergedVariantIds.length) {
           info.createSpan({ cls: "tct-pill", text: `📄 +${s.mergedVariantIds.length} Preprint Merged` });
         }
         const acts = info.createDiv({ cls: "tct-card-actions" });
         if (s.obsidian?.primaryNotePath) {
-          const b = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📝 Open Note" });
+          const b = acts.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "📝 Open Note" });
           setObsTip(
             b,
             this.plugin.settings.noteOpenMode !== "full"
               ? "Open individual note (or pick a single child note if this is a multi-note ZotFlow export)"
               : `Open ${s.obsidian.primaryNotePath}`
           );
-          b.addEventListener("click", () => this.plugin.openPaperNoteSmart(s));
+          b.addEventListener("click", () => this.plugin.openPaperNoteSmart(s, { newWindow: false }));
+          if (PipelineGuideUI && typeof PipelineGuideUI.pairButtonWithDualOpenPopout === "function") {
+            PipelineGuideUI.pairButtonWithDualOpenPopout(b, {
+              winTip: `Open ${s.obsidian.primaryNotePath} in a floating pop-out window`,
+              onNewWindowOpen: () => this.plugin.openPaperNoteSmart(s, { newWindow: true }),
+            });
+          }
         }
         if (s.zotero?.parentKey) {
-          const b = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📚 Open in Zotero" });
+          const b = acts.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "📚 Open in Zotero" });
           b.addEventListener("click", () =>
             this.plugin.openExternalUri(`zotero://select/${s.zotero.libPath || "library"}/items/${s.zotero.parentKey}`, { source: s, view: this })
           );
         }
         if (s.obsidian?.visualBookPaths?.length) {
-          const b = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "🎨 Visual Book" });
-          b.addEventListener("click", () => this.plugin.openVaultPath(s.obsidian.visualBookPaths[0]));
+          const vbPath = s.obsidian.visualBookPaths[0];
+          const b = acts.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm", text: "🎨 Visual Book" });
+          setObsTip(b, `Open Visual Book (${vbPath})`);
+          b.addEventListener("click", () => this.plugin.openVaultPath(vbPath, { newWindow: false }));
+          if (PipelineGuideUI && typeof PipelineGuideUI.pairButtonWithDualOpenPopout === "function") {
+            PipelineGuideUI.pairButtonWithDualOpenPopout(b, {
+              winTip: `Open Visual Book (${vbPath}) in a floating pop-out window`,
+              onNewWindowOpen: () => this.plugin.openVaultPath(vbPath, { newWindow: true }),
+            });
+          }
         }
 
         const myAtoms = corpus.atoms.filter((a) => a.sourceId === s.sourceId);
+        if (myAtoms.length) {
+          el.createDiv({ cls: "tct-engraved-head", text: `CODED VERBATIM PASSAGES (${myAtoms.length})` });
+        }
         for (const a of myAtoms) this.renderQuoteCard(el, a, s);
         return;
       }
@@ -4366,7 +4891,7 @@ class ConstellationView extends ItemView {
       const roll = this.state.serendipityRoll;
       const head = el.createDiv({ cls: "tct-drawer-head" });
       head.createEl("h3", { cls: "tct-drawer-title", text: `🎲 ${roll.promptTitle}` });
-      head.createSpan({ cls: "tct-pill", text: roll.crossCluster ? "Cross-Cluster" : "Uncited Pair" });
+      head.createSpan({ cls: "tct-pill", text: roll.crossCluster ? "CROSS-CLUSTER" : "UNCITED PAIR" });
 
       const box = el.createDiv({ cls: "tct-contrast-strip" });
       box.createEl("strong", { text: "Forced-Collision Prompt: " });
@@ -4403,23 +4928,71 @@ class ConstellationView extends ItemView {
         const left = row.createSpan({ cls: "tct-legend-item" });
         appendSwatchDot(left, dotHex);
         left.createEl("strong", { text: m.name });
-        row.createSpan({ cls: `tct-pill ${m.severity === "fatal" ? "is-fatal" : m.severity === "vulnerable" ? "is-warn" : "is-good"}`, text: `${m.severity} (${m.value})` });
+        row.createSpan({ cls: `tct-pill ${m.severity === "fatal" ? "is-fatal" : m.severity === "vulnerable" ? "is-warn" : "is-good"}`, text: `${m.severity.toUpperCase()} · ${m.value}` });
         card.createDiv({ cls: "tct-quote-text", text: m.commentary });
       }
 
       const acts = el.createDiv({ cls: "tct-card-actions" });
       const aiRefBtn = acts.createEl("button", { cls: "tct-btn tct-btn-sm is-primary", text: "🔥 Hostile Referee AI Q&A" });
       aiRefBtn.addEventListener("click", () => this.runReviewer2Ai());
-      const expRefBtn = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📄 Export Referee Audit (.md)" });
+      const revSlug = this.plugin.safeScopeSlug ? this.plugin.safeScopeSlug(this.state) : "Corpus";
+      const revDelivId = `virtual:constellation-rev2:${revSlug}`;
+      const revTip = "Stage Synthesis & Reviewer #2 Referee Audit (.md) in Colleague Share Kit (🛒 Mode 1)";
+      const shareRefBtn = acts.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm tct-share-kit-btn aa-share-toggle-btn" });
+      this.syncConstellationShareToggleBtn(shareRefBtn, revDelivId, revTip);
+      shareRefBtn.addEventListener("click", (ev) => {
+        const md = Core.formatSynthesisReportMD(this.state);
+        void this.toggleConstellationDeliverableInShareKit({
+          id: revDelivId,
+          title: `Constellation & Reviewer #2 Audit (${corpus.scopeLabel || revSlug})`,
+          fileName: `Constellation_Referee_Audit_${revSlug}.md`,
+          content: md,
+          sourceEl: shareRefBtn,
+          openDrawer: Boolean(ev && ev.shiftKey),
+          unloadedTip: revTip,
+        });
+      });
+      const expRefBtn = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "📄 Export Audit (.md)" });
       expRefBtn.addEventListener("click", () => this.plugin.exportSynthesisReportMarkdown(this.state));
 
       if (this.state.reviewer2Ai && this.state.reviewer2Ai.questions.length) {
-        el.createEl("h4", { text: `AI Referee Verdict: ${this.state.reviewer2Ai.overallVerdict}` });
+        el.createDiv({ cls: "tct-engraved-head", text: `HOSTILE REFEREE VERDICT · ${this.state.reviewer2Ai.overallVerdict}` });
         for (const q of this.state.reviewer2Ai.questions) {
           const qCard = el.createDiv({ cls: "tct-card" });
           qCard.createEl("strong", { text: q.question });
           qCard.createDiv({ cls: "setting-item-description", text: `Fortification: ${q.fortificationAction}` });
         }
+      }
+      return;
+    }
+
+    // ── MODE 4B: CHRONOLOGICAL PARADIGM DRIFT PANEL ──
+    if (this.state.drawerMode === "drift") {
+      const drift = offlineGraph.chronologicalDrift || { eras: [] };
+      const head = el.createDiv({ cls: "tct-drawer-head" });
+      head.createEl("h3", { cls: "tct-drawer-title", text: "⏳ Chronological Paradigm Drift" });
+      head.createSpan({ cls: "tct-pill", text: `${(drift.eras || []).length} ERA${(drift.eras || []).length === 1 ? "" : "S"}` });
+
+      if (!(drift.eras || []).length) {
+        const emptyDrift = el.createDiv({ cls: "tct-card" });
+        emptyDrift.createEl("strong", { text: "No multi-era publication drift detected yet" });
+        emptyDrift.createDiv({
+          cls: "setting-item-description",
+          text: "Chronological Paradigm Drift compares recurring concepts across distinct publication eras (requires coded sources spanning multiple years). Click ⤢ on the year scrubber to inspect the Paradigm-Shift Timeline.",
+        });
+      }
+      for (const era of drift.eras || []) {
+        const card = el.createDiv({ cls: "tct-card" });
+        const meta = card.createDiv({ cls: "tct-quote-meta" });
+        meta.createEl("strong", { text: `${era.label} (${era.minYear}–${era.maxYear})` });
+        meta.createSpan({ cls: "tct-pill", text: `${era.sourceCount} SOURCES` });
+        card.createDiv({ cls: "setting-item-description", text: `Top constructs: ${(era.topConcepts || []).join(", ") || "—"}` });
+      }
+      if (drift.emergingConcepts?.length || drift.decliningConcepts?.length) {
+        el.createDiv({ cls: "tct-engraved-head", text: "CONSTRUCT TRAJECTORY" });
+        const chCard = el.createDiv({ cls: "tct-card" });
+        if (drift.emergingConcepts?.length) chCard.createDiv({ cls: "setting-item-description", text: `↗ Emerging: ${drift.emergingConcepts.join(", ")}` });
+        if (drift.decliningConcepts?.length) chCard.createDiv({ cls: "setting-item-description", text: `↘ Declining: ${drift.decliningConcepts.join(", ")}` });
       }
       return;
     }
@@ -4430,7 +5003,7 @@ class ConstellationView extends ItemView {
       if (gh) {
         const ghHead = el.createDiv({ cls: "tct-drawer-head" });
         ghHead.createEl("h3", { cls: "tct-drawer-title", text: "👻 Missing Pillar Candidate" });
-        ghHead.createSpan({ cls: "tct-snowball-score", text: `Score ${gh.pillarScore}` });
+        ghHead.createSpan({ cls: "tct-pill is-good", text: `SCORE ${gh.pillarScore}` });
         const gCard = el.createDiv({ cls: "tct-card" });
         gCard.createEl("strong", { text: gh.title });
         gCard.createDiv({ cls: "setting-item-description", text: `${gh.authors} · ${gh.year || "n.d."} · ${gh.direction} · Cited ${gh.citedByCount}× · ${gh.seedLinksCount} seed(s) linked` });
@@ -4453,20 +5026,68 @@ class ConstellationView extends ItemView {
     const head = el.createDiv({ cls: "tct-drawer-head" });
     head.createEl("h3", {
       cls: "tct-drawer-title",
-      text: this.state.mode === "objective" ? "🎯 Track A: Corpus Overview" : "🔭 Track B: Epoché Discoveries",
+      text: this.state.mode === "objective" ? "🎯 Track A: Corpus Overview" : this.state.mode === "epoche" ? "🔭 Track B: Epoché Discoveries" : "🌌 Unified Epistemic Overview",
     });
-    head.createSpan({ cls: "tct-pill", text: `${corpus.sources.length} Papers` });
+    head.createSpan({ cls: "tct-pill", text: `${corpus.sources.length} SOURCES` });
 
-    // Saturation / Gap Summary Card
+    // Avionics 4-Lamp Interactive Epistemic Annunciator Grid (100% Offline)
     const resolvedGaps = offlineGraph.gapMatches.filter((g) => g.status === "resolved").length;
     const partialGaps = offlineGraph.gapMatches.filter((g) => g.status === "partially-resolved").length;
     const openGaps = offlineGraph.gapMatches.filter((g) => g.status === "persistent-open-frontier").length;
-    const statCard = el.createDiv({ cls: "tct-card" });
-    statCard.createEl("strong", { text: "Epistemic Diagnostics (100% Offline)" });
-    statCard.createDiv({
-      cls: "setting-item-description",
-      text: `Gaps: ${resolvedGaps} resolved · ${partialGaps} partial · ${openGaps} open frontiers | Clashes: ${offlineGraph.frictionCandidates.length} | Swanson Bridges: ${offlineGraph.swansonBridges.length} | Mavericks: ${offlineGraph.mavericks.length}`,
-    });
+    const r2 = offlineGraph.reviewer2 || { fatalCount: 0, vulnerableCount: 0 };
+    const lampGrid = el.createDiv({ cls: "tct-annunciator-grid" });
+    const toggleStanceLamp = (targetStance) => {
+      this.state.stanceFilter = (this.state.stanceFilter || "all") === targetStance ? "all" : targetStance;
+      this.drawCanvas();
+      this.renderDrawer();
+    };
+    const lamps = [
+      {
+        kicker: "SWANSON BRIDGES",
+        val: `${offlineGraph.swansonBridges.length} A–B–C arc${offlineGraph.swansonBridges.length === 1 ? "" : "s"}`,
+        tone: offlineGraph.swansonBridges.length > 0 ? "gold" : "slate",
+        active: this.state.stanceFilter === "swanson-bridge",
+        tip: "Uncited cross-cluster Swanson A–B–C bridges — Click to filter canvas arcs",
+        onClick: () => toggleStanceLamp("swanson-bridge"),
+      },
+      {
+        kicker: "KNOWLEDGE GAPS",
+        val: `${openGaps} open · ${resolvedGaps + partialGaps} linked`,
+        tone: openGaps + resolvedGaps + partialGaps > 0 ? "fuchsia" : "slate",
+        active: this.state.stanceFilter === "gap-resolution",
+        tip: `${resolvedGaps} resolved · ${partialGaps} partial · ${openGaps} open frontiers — Click to filter Gap→Finding arcs`,
+        onClick: () => toggleStanceLamp("gap-resolution"),
+      },
+      {
+        kicker: "DIALECTICAL FRICTION",
+        val: `${offlineGraph.frictionCandidates.length} clash${offlineGraph.frictionCandidates.length === 1 ? "" : "es"}`,
+        tone: offlineGraph.frictionCandidates.length > 0 ? "amber" : "slate",
+        active: this.state.stanceFilter === "contrasting",
+        tip: "Empirical / theoretical friction pairs — Click to filter contrasting arcs",
+        onClick: () => toggleStanceLamp("contrasting"),
+      },
+      {
+        kicker: "MAVERICKS & AUDIT",
+        val: `${offlineGraph.mavericks.length} mav · ${r2.fatalCount ? `${r2.fatalCount} fatal` : "healthy"}`,
+        tone: r2.fatalCount > 0 ? "crimson" : offlineGraph.mavericks.length > 0 ? "violet" : "emerald",
+        active: false,
+        tip: "Open Reviewer #2 7-metric deterministic methodological stress test",
+        onClick: () => this.openReviewer2Drawer(),
+      },
+    ];
+    for (const lp of lamps) {
+      const lBtn = lampGrid.createEl("button", {
+        type: "button",
+        cls: `tct-annunciator-lamp is-tone-${lp.tone}${lp.active ? " is-active" : ""}`,
+        attr: { "aria-pressed": lp.active ? "true" : "false" },
+      });
+      const lTop = lBtn.createDiv({ cls: "tct-annunciator-top" });
+      lTop.createSpan({ cls: "tct-annunciator-led" });
+      lTop.createSpan({ cls: "tct-annunciator-kicker", text: lp.kicker });
+      lBtn.createDiv({ cls: "tct-annunciator-val", text: lp.val });
+      setObsTip(lBtn, lp.tip);
+      lBtn.addEventListener("click", lp.onClick);
+    }
 
     // Wave 9: Toulmin Argument & Stance Filter Map
     const toulmin = Core.buildToulminArgumentMap(corpus, offlineGraph);
@@ -4502,8 +5123,8 @@ class ConstellationView extends ItemView {
     if (this.state.mode === "objective" && this.state.activeProfiles.length) {
       const sat = (this.state.trackA && this.state.trackA.lensSaturation) || Core.computeLensSaturationScorecard(corpus, this.state.activeProfiles, []);
       if (sat.length) {
+        el.createDiv({ cls: "tct-engraved-head", text: "OBJECTIVE LENS SATURATION" });
         const scCard = el.createDiv({ cls: "tct-card" });
-        scCard.createEl("strong", { text: "Objective Lens Saturation" });
         for (const sr of sat) {
           const r = scCard.createDiv({ cls: "tct-quote-meta" });
           const l = r.createSpan({ cls: "tct-legend-item" });
@@ -4569,8 +5190,10 @@ class ConstellationView extends ItemView {
       }
     }
 
+    const actRow = el.createDiv({ cls: "tct-card-actions" });
+    const openMatBtn = actRow.createEl("button", { cls: "tct-btn tct-btn-sm tct-matrix-btn", text: "⊞ Open Synthesis Matrix" });
+    openMatBtn.addEventListener("click", () => this.plugin.openOrCreateSynthesisMatrixBase());
     if (!corpus.isDemo) {
-      const actRow = el.createDiv({ cls: "tct-card-actions" });
       const hydBtn = actRow.createEl("button", { cls: "tct-btn tct-btn-sm", text: "💾 Hydrate .base Properties" });
       hydBtn.addEventListener("click", () => this.plugin.hydrateBaseFrontmatterProperties(this.state));
     }
@@ -4578,7 +5201,7 @@ class ConstellationView extends ItemView {
     // Clickable Top Invisible-Line Discoveries
     const topEdges = this.getVisibleEdges().filter((e) => e.kind !== "direct-citation").slice(0, 8);
     if (topEdges.length) {
-      el.createEl("strong", { text: "Click to Inspect Dual-Quote Provenance:" });
+      el.createDiv({ cls: "tct-engraved-head", text: `DUAL-QUOTE DISCOVERY ARCS (${topEdges.length})` });
       for (const e of topEdges) {
         const row = el.createDiv({ cls: "tct-clickable-row" });
         const gram = Core.EDGE_VISUAL_GRAMMAR[e.kind] || Core.EDGE_VISUAL_GRAMMAR.converges;
@@ -5030,13 +5653,19 @@ const SynthesisMatrixBasesView = BasesViewBase
         this.containerEl = containerEl;
         this.plugin = plugin;
         this.selectedCell = null;
+        this._inspectorTabs = [];
         this._columnModeOverride = null;
+        this._rowFilterOverride = null;
+        this._lastConfigSig = "";
         this._compactOverride = null;
         this._noteHarvestCache = new Map();
+        this._liveSynthesisCache = null;
         this._renderSeq = 0;
         this._topHeaderHostEl = null;
+        this._cartUnbind = null;
         if (typeof this.register === "function") {
           this.register(() => {
+            this._unbindCartListener();
             this._destroyTopHeader({ removeHost: true });
           });
         }
@@ -5052,9 +5681,72 @@ const SynthesisMatrixBasesView = BasesViewBase
             })
           );
         }
+        this._bindCartListener();
+      }
+
+      _bindCartListener() {
+        this._unbindCartListener();
+        if (!PipelineGuideUI || typeof PipelineGuideUI.getObsidianCaptureCartStore !== "function") return;
+        try {
+          const store = PipelineGuideUI.getObsidianCaptureCartStore(this.app);
+          if (store && store.listeners && typeof store.listeners.add === "function") {
+            const fn = () => {
+              this._syncShareKitToggleButtonState();
+            };
+            store.listeners.add(fn);
+            this._cartUnbind = () => {
+              try { store.listeners.delete(fn); } catch (_) {}
+            };
+          }
+        } catch (_) {}
+      }
+
+      _unbindCartListener() {
+        if (typeof this._cartUnbind === "function") {
+          const fn = this._cartUnbind;
+          this._cartUnbind = null;
+          fn();
+        }
+      }
+
+      _getShareDeliverableId(baseFile, columnMode) {
+        const bp = (baseFile && baseFile.path) || "Synthesis_Matrix.base";
+        return `virtual:constellation-synthesis-matrix:${bp}:${columnMode || "slots"}`;
+      }
+
+      _isShareDeliverableStaged(deliverableId) {
+        if (!deliverableId || !PipelineGuideUI || typeof PipelineGuideUI.getObsidianShareKitCartStore !== "function") {
+          return false;
+        }
+        try {
+          const shareStore = PipelineGuideUI.getObsidianShareKitCartStore(this.app);
+          const items = (shareStore && Array.isArray(shareStore.items) && shareStore.items) || [];
+          return items.some((it) => it && (it.id === deliverableId || it.path === deliverableId));
+        } catch (_) {
+          return false;
+        }
+      }
+
+      _syncShareKitToggleButtonState() {
+        const btn = this._shareToggleBtnEl;
+        const delivId = this._activeShareDeliverableId;
+        if (!btn || !btn.isConnected || !delivId) return;
+        const staged = this._isShareDeliverableStaged(delivId);
+        btn.classList.toggle("is-loaded-toggle", staged);
+        btn.setAttribute("aria-pressed", staged ? "true" : "false");
+        if (this._shareToggleLblEl) {
+          this._shareToggleLblEl.textContent = staged ? "✓ Share Kit" : "+ Share Kit";
+        }
+        setObsTip(
+          btn,
+          staged
+            ? "Loaded in Colleague Share Kit (🛒 Mode 1) — Click to unload from cart"
+            : "Stage this Synthesis Matrix lens as a clean Markdown table in Colleague Share Kit (🛒 Mode 1)"
+        );
       }
 
       onunload() {
+        this._unbindCartListener();
         this._destroyTopHeader({ removeHost: true });
         if (BasesViewBase && BasesViewBase.prototype && typeof BasesViewBase.prototype.onunload === "function") {
           BasesViewBase.prototype.onunload.call(this);
@@ -5186,20 +5878,106 @@ const SynthesisMatrixBasesView = BasesViewBase
             if (!slotQuotes[sn]) slotQuotes[sn] = [];
             slotQuotes[sn].push({
               text: atom.verbatimQuote || atom.quote || atom.text || "",
-              pageLabel: atom.pageLabel || "",
+              pageLabel: atom.pageLabel || (atom.locator && atom.locator.pageLabel) || "",
               line: (atom.locator && atom.locator.lineStart) || 0,
+              userComment: atom.userComment || "",
+              aiRationale: atom.aiRationale || "",
+              zoteroPdfUri: (atom.backlinks && atom.backlinks.zoteroPdfUri) || "",
+              zotflowUri: (atom.backlinks && atom.backlinks.zotflowUri) || "",
+              zoteroSelectUri: (atom.backlinks && atom.backlinks.zoteroSelectUri) || "",
+              zoteroAttachmentKey: (atom.locator && atom.locator.zoteroAttachmentKey) || "",
+              zoteroAnnotationKey: (atom.locator && atom.locator.zoteroAnnotationKey) || "",
             });
           }
           const data = {
             slotCounts,
             slotQuotes,
+            zotero: (res.source && res.source.zotero) || null,
+            tags: Array.isArray(res.source && res.source.tags) ? res.source.tags.slice() : [],
+            rawText: text,
             searchText: `${file.basename} ${(res.source && res.source.title) || ""} ${(text || "").slice(0, 1200)}`,
           };
           this._noteHarvestCache.set(file.path, { mtime, data });
           return data;
         } catch (_) {
-          return { slotCounts: {}, slotQuotes: {}, searchText: file.basename };
+          return { slotCounts: {}, slotQuotes: {}, zotero: null, tags: [], rawText: "", searchText: file.basename };
         }
+      }
+
+      _resolveLiveOfflineSynthesis(noteRecords, scopeLabel = "Synthesis Matrix") {
+        if (!Array.isArray(noteRecords) || !noteRecords.length) {
+          return { corpus: null, offlineGraph: null, inferredMap: {} };
+        }
+        const fp = noteRecords
+          .map((r) => `${r.file.path}:${(r.file.stat && r.file.stat.mtime) || 0}`)
+          .sort()
+          .join("|");
+        if (this._liveSynthesisCache && this._liveSynthesisCache.fp === fp) {
+          return this._liveSynthesisCache;
+        }
+        try {
+          const markdownNotes = [];
+          for (const rec of noteRecords) {
+            const content = String(rec.rawText || "");
+            if (!content) continue;
+            markdownNotes.push({ path: rec.file.path, content });
+          }
+          if (!markdownNotes.length) {
+            const emptyRes = { fp, corpus: null, offlineGraph: null, inferredMap: {} };
+            this._liveSynthesisCache = emptyRes;
+            return emptyRes;
+          }
+          const tax = typeof this.plugin.resolveActiveTaxonomy === "function"
+            ? this.plugin.resolveActiveTaxonomy()
+            : { slots: Core.DEFAULT_SLOTS };
+          const corpus = Core.harvestCorpus(
+            { markdownNotes },
+            {
+              taxonomy: tax,
+              scopeLabel,
+              vaultName: this.app && this.app.vault && typeof this.app.vault.getName === "function" ? this.app.vault.getName() : "Vault",
+              preferZotFlow: false,
+            }
+          );
+          if (!corpus || !Array.isArray(corpus.sources) || !corpus.sources.length) {
+            const emptyCorpusRes = { fp, corpus, offlineGraph: null, inferredMap: {} };
+            this._liveSynthesisCache = emptyCorpusRes;
+            return emptyCorpusRes;
+          }
+          const settings = (this.plugin && this.plugin.settings) || {};
+          const offlineGraph = Core.analyzeCorpusOffline(corpus, {
+            resolution: settings.louvainResolution || 1.0,
+            excludeArchivalSlot8FromClaims: settings.excludeArchivalSlot8 !== false,
+          });
+          const inferredMap = typeof Core.buildFrontmatterHydrationMap === "function"
+            ? Core.buildFrontmatterHydrationMap(corpus, offlineGraph)
+            : {};
+          const res = { fp, corpus, offlineGraph, inferredMap };
+          this._liveSynthesisCache = res;
+          return res;
+        } catch (_) {
+          return { fp, corpus: null, offlineGraph: null, inferredMap: {} };
+        }
+      }
+
+      _selectOrToggleInspectorCell(tabSpec) {
+        if (!tabSpec || !tabSpec.filePath || !tabSpec.colKey) return;
+        const tabId = `${tabSpec.filePath}::${tabSpec.colKey}`;
+        const curActiveId = this.selectedCell ? `${this.selectedCell.filePath}::${this.selectedCell.colKey}` : "";
+        const existingIdx = this._inspectorTabs.findIndex((t) => `${t.filePath}::${t.colKey}` === tabId);
+        if (curActiveId === tabId && existingIdx >= 0) {
+          this._inspectorTabs.splice(existingIdx, 1);
+          this.selectedCell = this._inspectorTabs.length ? this._inspectorTabs[this._inspectorTabs.length - 1] : null;
+          return;
+        }
+        const entry = Object.assign({}, tabSpec);
+        if (existingIdx >= 0) {
+          this._inspectorTabs[existingIdx] = entry;
+        } else {
+          if (this._inspectorTabs.length >= 6) this._inspectorTabs.shift();
+          this._inspectorTabs.push(entry);
+        }
+        this.selectedCell = entry;
       }
 
       async _cycleFrontmatterField(file, fieldKey, currentVal) {
@@ -5258,50 +6036,102 @@ const SynthesisMatrixBasesView = BasesViewBase
         }
         const wrap = root.createDiv({ cls: "tct-bases-matrix-root" });
 
+        const { viewContentEl, hostView, baseFile } = this._resolveHostBasesContext();
+        if (viewContentEl && typeof viewContentEl.querySelectorAll === "function") {
+          for (const staleNative of viewContentEl.querySelectorAll(".tct-bases-native-uhead-host")) {
+            try {
+              for (const u of staleNative.querySelectorAll(".aa-uhead")) {
+                if (u && typeof u.__aaDestroyFloatingDock === "function") u.__aaDestroyFloatingDock();
+              }
+              staleNative.remove();
+            } catch (_) {}
+          }
+        }
+        if (baseFile && this.plugin && typeof this.plugin.maybeUpgradeLegacyBaseFile === "function") {
+          void this.plugin.maybeUpgradeLegacyBaseFile(baseFile);
+        }
+
         const entries = this.data && Array.isArray(this.data.data) ? this.data.data : [];
-        let columnMode = "slots";
+        let cfgColumnMode = "slots";
+        let cfgRowFilter = "all";
         let showAuditShield = true;
         let compactRows = false;
         try {
           const cfg = this.config;
           if (cfg && typeof cfg.get === "function") {
-            columnMode = cfg.get("columnMode") || "slots";
+            cfgColumnMode = cfg.get("columnMode") || "slots";
+            cfgRowFilter = cfg.get("rowFilter") || "all";
             showAuditShield = cfg.get("showAuditShield") !== false;
             compactRows = Boolean(cfg.get("compactRows"));
           }
         } catch (_) {}
-        if (this._columnModeOverride) columnMode = this._columnModeOverride;
+        const cfgSig = `${cfgColumnMode}|${cfgRowFilter}`;
+        if (cfgSig !== this._lastConfigSig) {
+          this._lastConfigSig = cfgSig;
+          this._columnModeOverride = null;
+          this._rowFilterOverride = null;
+        }
+        const columnMode = this._columnModeOverride || cfgColumnMode;
+        const activeRowFilter = this._rowFilterOverride || cfgRowFilter || "all";
         if (typeof this._compactOverride === "boolean") compactRows = this._compactOverride;
         if (compactRows) wrap.addClass("is-compact");
 
+        const pgCore =
+          (PipelineGuideUI && PipelineGuideUI.pipeCore) ||
+          (typeof globalThis !== "undefined" && globalThis.AporiaPipelineGuideCore) ||
+          null;
         const reg = typeof window !== "undefined" ? window.__researcherSuiteRegistry : null;
         const cpa = reg && typeof reg.getPlugin === "function" ? reg.getPlugin("citation-provenance") : null;
         const tpt = this.app && this.app.plugins && this.app.plugins.plugins ? this.app.plugins.plugins["taxonomy-pdf-triage"] : null;
-        const activeObjs = tpt && typeof tpt.getActiveObjectiveProfiles === "function" ? tpt.getActiveObjectiveProfiles() : [];
+        const activeObjs = tpt && typeof tpt.getActiveObjectiveProfiles === "function"
+          ? tpt.getActiveObjectiveProfiles()
+          : (typeof this.plugin.resolveActiveProfiles === "function" ? this.plugin.resolveActiveProfiles() : []);
         const tax = typeof this.plugin.resolveActiveTaxonomy === "function" ? this.plugin.resolveActiveTaxonomy() : null;
         const slots = (tax && Array.isArray(tax.slots) && tax.slots.length ? tax.slots : Core.DEFAULT_SLOTS);
 
         const rawRows = [];
+        const noteRecords = [];
         const fileByPath = new Map();
         for (const entry of entries) {
           const file = entry && entry.file;
           if (!(file instanceof TFile) || file.extension !== "md") continue;
           fileByPath.set(file.path, file);
-          const fm = (this.app.metadataCache.getFileCache(file) || {}).frontmatter || {};
+          const fileCache = this.app.metadataCache.getFileCache(file) || {};
+          const fm = fileCache.frontmatter || {};
           const harvested = await this._harvestFileCached(file);
           if (seq !== this._renderSeq) return;
+          noteRecords.push({ file, rawText: harvested.rawText });
           const hist = cpa && typeof cpa.getLastAuditForFile === "function" ? cpa.getLastAuditForFile(file.path) : null;
-          const pgCore = (typeof AporiaPipelineGuideCore !== "undefined" ? AporiaPipelineGuideCore : (typeof globalThis !== "undefined" && globalThis.AporiaPipelineGuideCore)) || null;
           const fmSum = hist && hist.frontmatterSummary;
           const liveAudit = fmSum ? (pgCore && pgCore.readFrontmatterField ? pgCore.readFrontmatterField(fmSum, "auditStatus") : (fmSum.audit_status || fmSum.tct_audit)) : "";
           const fmAudit = pgCore && pgCore.readFrontmatterField ? pgCore.readFrontmatterField(fm, "auditStatus") : (fm.audit_status || fm.tct_audit);
           const ym = /\d{4}/.exec(String(fm.year || fm.date || ""));
+          const mergedTags = [];
+          const seenTagSet = new Set();
+          const pushTag = (rawT) => {
+            const cleanT = String(rawT || "").trim();
+            if (!cleanT) return;
+            const lowT = cleanT.toLowerCase();
+            if (seenTagSet.has(lowT)) return;
+            seenTagSet.add(lowT);
+            mergedTags.push(cleanT);
+          };
+          if (Array.isArray(fm.tags)) fm.tags.forEach(pushTag);
+          else if (typeof fm.tags === "string") fm.tags.split(/[,\s]+/).forEach(pushTag);
+          if (Array.isArray(fileCache.tags)) fileCache.tags.forEach((t) => pushTag(t && t.tag));
+          if (Array.isArray(harvested.tags)) harvested.tags.forEach(pushTag);
+          const fmZotKey = String(fm.zotero_key || fm.zoteroKey || "").trim();
+          const zoteroInfo =
+            (harvested.zotero && harvested.zotero.parentKey ? harvested.zotero : null) ||
+            (fmZotKey ? { libPath: String(fm.zotero_library_path || "library").trim() || "library", parentKey: fmZotKey } : harvested.zotero || null);
           rawRows.push({
             filePath: file.path,
             title: fm.title || file.basename,
             citekey: (pgCore && pgCore.readFrontmatterField ? pgCore.readFrontmatterField(fm, "citekey") : "") || fm.citationKey || fm.citekey || fm.citation_key || "",
             year: ym ? ym[0] : "",
             frontmatter: fm,
+            zotero: zoteroInfo,
+            tags: mergedTags,
             slotCounts: harvested.slotCounts,
             slotQuotes: harvested.slotQuotes,
             searchText: harvested.searchText,
@@ -5309,21 +6139,30 @@ const SynthesisMatrixBasesView = BasesViewBase
           });
         }
 
-        const model = Core.buildBasesSynthesisMatrixModel(rawRows, {
+        const scopeLabel = (baseFile && baseFile.basename) || "Synthesis Matrix";
+        const liveSynth = this._resolveLiveOfflineSynthesis(noteRecords, scopeLabel);
+        let model = Core.buildBasesSynthesisMatrixModel(rawRows, {
           columnMode,
+          rowFilter: activeRowFilter,
           slots,
           objectives: activeObjs,
+          inferredMap: liveSynth.inferredMap,
         });
-        const codedSourcesCount = model.rows.filter((r) => Number(r.totalCoded || 0) > 0).length;
-        const lensKicker =
-          model.columnMode === "objectives"
-            ? "OBJECTIVES LENS"
-            : model.columnMode === "properties"
-            ? "PROPERTIES LENS"
-            : "9-SLOT CHROMATIC LENS";
+        let emptyPresetFallback = false;
+        if (!model.rows.length && rawRows.length > 0 && activeRowFilter === "gaps_mavericks" && !this._rowFilterOverride) {
+          emptyPresetFallback = true;
+          model = Core.buildBasesSynthesisMatrixModel(rawRows, {
+            columnMode,
+            rowFilter: "all",
+            slots,
+            objectives: activeObjs,
+            inferredMap: liveSynth.inferredMap,
+          });
+        }
+        const s = model.summary;
+        const codedSourcesCount = s.codedSourcesCount;
 
         // ── Top Unified Workspace Header (above Obsidian .bases-header toolbar) ──
-        const { viewContentEl, hostView, baseFile } = this._resolveHostBasesContext();
         let topHeaderHost = this._topHeaderHostEl;
         if (viewContentEl) {
           if (!topHeaderHost || topHeaderHost.parentElement !== viewContentEl) {
@@ -5335,7 +6174,6 @@ const SynthesisMatrixBasesView = BasesViewBase
           } else {
             this._destroyTopHeader({ removeHost: false });
           }
-          // Ensure host stays at very top of .view-content above .bases-header
           if (viewContentEl.firstChild !== topHeaderHost) {
             viewContentEl.insertBefore(topHeaderHost, viewContentEl.firstChild);
           }
@@ -5344,7 +6182,7 @@ const SynthesisMatrixBasesView = BasesViewBase
           topHeaderHost = wrap.createDiv({ cls: "tct-brand-bar tct-bases-top-uhead-host is-inline-fallback" });
         }
 
-        let statsParent = null;
+        let lcdParent = null;
         if (PipelineGuideUI && typeof PipelineGuideUI.renderUnifiedHeader === "function") {
           const uhead = PipelineGuideUI.renderUnifiedHeader(topHeaderHost, this.app, {
             variant: "workspace",
@@ -5370,7 +6208,8 @@ const SynthesisMatrixBasesView = BasesViewBase
           }
           const subrow = (uhead && uhead.subrowEl) || topHeaderHost.createDiv({ cls: "tct-bases-uhead-subrow" });
           subrow.addClass("tct-bases-uhead-subrow");
-          statsParent = subrow;
+          const titleStack = (subrow && subrow.parentElement) || topHeaderHost;
+          lcdParent = titleStack.createDiv({ cls: "tct-bases-uhead-telemetry-row" });
 
           const brandRight = uhead && uhead.rightEl;
           if (brandRight) {
@@ -5470,54 +6309,199 @@ const SynthesisMatrixBasesView = BasesViewBase
           }
         }
 
-        // ── Matrix Lens & Action Sub-Bar (directly below Obsidian's Sort/Group/Filter .bases-header) ──
+        // ── Line 3 of Left Title Stack: Recessed Avionics LCD Readout Strip ──
+        const lcdStrip = (lcdParent || wrap).createDiv({ cls: "tct-bases-lcd-strip" });
+        const mkLcd = (numText, lblText, toneCls = "", tipText = "") => {
+          const cellEl = lcdStrip.createSpan({ cls: `tct-bases-lcd-cell${toneCls ? ` ${toneCls}` : ""}` });
+          cellEl.createSpan({ cls: "tct-bases-stat-val", text: String(numText) });
+          cellEl.createSpan({ cls: "tct-bases-stat-lbl", text: lblText });
+          if (tipText) setObsTip(cellEl, tipText);
+          return cellEl;
+        };
+        mkLcd(s.totalPapers, s.totalPapers === 1 ? "SOURCE" : "SOURCES", "", "Markdown notes in this Base scope");
+        mkLcd(s.totalCoded, "CODED", "is-violet", "Total taxonomy-coded verbatim passages harvested across 9 slots");
+        mkLcd(`${codedSourcesCount}/${s.totalPapers}`, "ACTIVE", codedSourcesCount > 0 ? "is-cyan" : "", "Markdown sources with at least 1 taxonomy-coded passage");
+        if (s.clusterCount > 0) {
+          mkLcd(s.clusterCount, s.clusterCount === 1 ? "CLUSTER" : "CLUSTERS", "", "Thematic clusters detected via offline Louvain synthesis");
+        }
+        if (showAuditShield && s.retractedCount > 0) {
+          const badLcd = mkLcd(s.retractedCount, "RETRACTED", "tct-bases-shield-bad", "Layer 4 Citation Provenance: Retracted source warning");
+          appendBasesBtnIcon(badLcd, "shield-alert", "!");
+        }
+        if (showAuditShield && s.warnCount > 0) {
+          const warnLcd = mkLcd(s.warnCount, "REVIEW", "tct-bases-shield-warn", "Layer 4 Citation Provenance: Sources flagged for review");
+          appendBasesBtnIcon(warnLcd, "alert-triangle", "!");
+        }
+        if (showAuditShield && s.passCount > 0) {
+          const okLcd = mkLcd(s.passCount, "VERIFIED", "tct-bases-shield-ok", "Layer 4 Citation Provenance: Verified sources");
+          appendBasesBtnIcon(okLcd, "shield-check", "✓");
+        }
+
+        // ── Avionics Synthesis Readiness Telemetry Deck ──
+        if (rawRows.length > 0) {
+          const deck = wrap.createDiv({ cls: "tct-bases-telemetry-deck" });
+          const deckMain = deck.createDiv({ cls: "tct-bases-telemetry-main" });
+          const gaugeWell = deckMain.createDiv({ cls: "tct-bases-gauge-well" });
+          if (typeof Core.renderSynthesisMatrixReadinessGaugeSVG === "function") {
+            appendSafeTctLogoSvg(gaugeWell, Core.renderSynthesisMatrixReadinessGaugeSVG(s, { theme: uiTheme }));
+          }
+          setObsTip(
+            gaugeWell,
+            `Synthesis Coverage: ${codedSourcesCount} of ${s.totalPapers} Markdown notes contain coded passages (${s.totalCoded} total passages)`
+          );
+
+          const lampGrid = deckMain.createDiv({ cls: "tct-bases-annunciator-grid" });
+          const toggleRowFilter = (targetFilter, targetMode = "") => {
+            if (targetMode && model.columnMode !== targetMode) {
+              this._columnModeOverride = targetMode;
+              this._rowFilterOverride = targetFilter;
+            } else {
+              this._rowFilterOverride = activeRowFilter === targetFilter ? "all" : targetFilter;
+            }
+            this._renderMatrix();
+          };
+          const lamps = [
+            {
+              kicker: "CORPUS SOURCES",
+              val: `${codedSourcesCount}/${s.totalPapers} coded`,
+              tone: codedSourcesCount > 0 ? "emerald" : "slate",
+              active: activeRowFilter === "all" && !emptyPresetFallback,
+              tip: "Show all Markdown notes in this Base scope",
+              onClick: () => {
+                this._rowFilterOverride = "all";
+                this._renderMatrix();
+              },
+            },
+            {
+              kicker: "CODED PASSAGES",
+              val: `${s.totalCoded} passage${s.totalCoded === 1 ? "" : "s"}`,
+              tone: "violet",
+              active: activeRowFilter === "coded",
+              tip: "Filter matrix to coded & literature sources only (hides uncoded manifests/notes)",
+              onClick: () => toggleRowFilter("coded"),
+            },
+            {
+              kicker: "THEMATIC CLUSTERS",
+              val: `${s.clusterCount} cluster${s.clusterCount === 1 ? "" : "s"}`,
+              tone: "cyan",
+              active: model.columnMode === "properties",
+              tip: "Inspect Corpus Synthesis Dossier (Cluster, Study Design, Sample N, Open Gaps & Mavericks)",
+              onClick: () => {
+                this._columnModeOverride = "properties";
+                this._renderMatrix();
+              },
+            },
+            {
+              kicker: "GAPS & MAVERICKS",
+              val: `${s.frontierCount} frontier${s.frontierCount === 1 ? "" : "s"} · ${s.maverickCount} mav`,
+              tone: s.frontierCount > 0 ? "fuchsia" : "slate",
+              active: model.columnMode === "gaps" || activeRowFilter === "gaps_mavericks",
+              tip: "Switch to Open Knowledge Gaps & Mavericks lens (Slot-7 gaps, structural mavericks & contrasting stances)",
+              onClick: () => toggleRowFilter(s.frontierCount > 0 ? "gaps_mavericks" : "all", "gaps"),
+            },
+            {
+              kicker: "EPISTEMIC STANCE",
+              val: `${s.supportingCount} sup · ${s.contrastingCount} con`,
+              tone: s.contrastingCount > 0 ? "amber" : "emerald",
+              active: activeRowFilter === "stance",
+              tip: "Filter to sources with an assigned Epistemic Stance (click Stance cells in table to cycle)",
+              onClick: () => toggleRowFilter("stance"),
+            },
+            {
+              kicker: "L4 PROVENANCE",
+              val: s.retractedCount > 0
+                ? `${s.retractedCount} retracted`
+                : s.warnCount > 0
+                ? `${s.warnCount} review · ${s.passCount} ok`
+                : s.passCount > 0
+                ? `${s.passCount} verified`
+                : `${s.hydratedCount}/${s.totalPapers} YAML`,
+              tone: s.retractedCount > 0 ? "crimson" : s.warnCount > 0 ? "amber" : s.passCount > 0 ? "emerald" : "cyan",
+              active: activeRowFilter === "audited",
+              tip: s.passCount + s.warnCount + s.retractedCount > 0
+                ? "Filter to sources audited by Layer 4 Citation Provenance"
+                : `${s.hydratedCount} of ${s.totalPapers} notes have persisted YAML synthesis fields (live inference fills the rest automatically)`,
+              onClick: () => {
+                if (s.passCount + s.warnCount + s.retractedCount > 0) {
+                  toggleRowFilter("audited");
+                } else {
+                  this._columnModeOverride = "methodology";
+                  this._renderMatrix();
+                }
+              },
+            },
+          ];
+          for (const lp of lamps) {
+            const btn = lampGrid.createEl("button", {
+              type: "button",
+              cls: `tct-bases-lamp is-tone-${lp.tone}${lp.active ? " is-active" : ""}`,
+              attr: { "aria-pressed": lp.active ? "true" : "false" },
+            });
+            const top = btn.createDiv({ cls: "tct-bases-lamp-top" });
+            top.createSpan({ cls: "tct-bases-lamp-led" });
+            top.createSpan({ cls: "tct-bases-lamp-kicker", text: lp.kicker });
+            btn.createDiv({ cls: "tct-bases-lamp-val", text: lp.val });
+            setObsTip(btn, lp.tip);
+            btn.addEventListener("click", lp.onClick);
+          }
+
+          if (s.totalCoded > 0) {
+            const specRow = deck.createDiv({ cls: "tct-bases-spectrum-row" });
+            const specBar = specRow.createDiv({ cls: "tct-bases-spectrum-bar" });
+            const specChips = specRow.createDiv({ cls: "tct-bases-spectrum-chips" });
+            for (const sl of slots) {
+              const sk = String(sl.num);
+              const cnt = Number((s.slotTotals && s.slotTotals[sk]) || 0);
+              if (cnt <= 0) continue;
+              const hex = Core.validHex(sl.hex || "#a78bfa", "#a78bfa");
+              const nearWhite = isNearWhiteSlotHex(hex);
+              const seg = specBar.createSpan({ cls: `tct-bases-spectrum-seg${nearWhite ? " is-near-white" : ""}` });
+              setCssVar(seg, "--tct-seg-grow", String(cnt));
+              setCssVar(seg, "--tct-seg-color", hex);
+              setObsTip(seg, `Slot ${sk} (${sl.name || `Slot ${sk}`}): ${cnt} passage${cnt === 1 ? "" : "s"}`);
+
+              const slotFilterKey = `slot:${sk}`;
+              const isSlotActive = activeRowFilter === slotFilterKey;
+              const chip = specChips.createEl("button", {
+                type: "button",
+                cls: `tct-bases-slot-filter-chip${isSlotActive ? " is-active" : ""}`,
+              });
+              setCssVar(chip, "--tct-chip-accent", hex);
+              appendSwatchDot(chip, hex);
+              chip.createSpan({ text: `S${sk}` });
+              chip.createSpan({ cls: "tct-bases-slot-filter-cnt", text: String(cnt) });
+              setObsTip(
+                chip,
+                `${sl.name || `Slot ${sk}`}: ${cnt} coded passage${cnt === 1 ? "" : "s"} — Click to ${isSlotActive ? "clear filter" : "filter sources coded in this slot"}`
+              );
+              chip.addEventListener("click", () => {
+                this._rowFilterOverride = isSlotActive ? "all" : slotFilterKey;
+                this._renderMatrix();
+              });
+            }
+          }
+        }
+
+        // ── De-Pilled Matrix Lens & Action Console Bar ──
         const lensBar = wrap.createDiv({ cls: "tct-bases-lens-bar" });
         const lensLeft = lensBar.createDiv({ cls: "tct-bases-lens-left" });
-        lensLeft.createSpan({ cls: "tct-bases-kicker", text: lensKicker });
+        lensLeft.createSpan({ cls: "tct-bases-engraved-kicker", text: "LENS" });
 
-        const stats = (statsParent || lensLeft).createDiv({ cls: "tct-bases-stats" });
-        const mkStat = (numText, lblText, toneCls = "") => {
-          const sp = stats.createSpan({ cls: `tct-bases-stat-pill${toneCls ? ` ${toneCls}` : ""}` });
-          sp.createSpan({ cls: "tct-bases-stat-val", text: String(numText) });
-          sp.createSpan({ cls: "tct-bases-stat-lbl", text: lblText });
-          return sp;
-        };
-        mkStat(model.summary.totalPapers, model.summary.totalPapers === 1 ? "source" : "sources");
-        mkStat(model.summary.totalCoded, "coded", "is-violet");
-        mkStat(`${codedSourcesCount}/${model.summary.totalPapers}`, "active", codedSourcesCount > 0 ? "is-cyan" : "");
-
-        if (showAuditShield && model.summary.retractedCount > 0) {
-          const badP = stats.createSpan({ cls: "tct-bases-stat-pill tct-bases-shield-bad" });
-          appendBasesBtnIcon(badP, "shield-alert", "!");
-          badP.createSpan({ cls: "tct-bases-stat-val", text: String(model.summary.retractedCount) });
-          badP.createSpan({ cls: "tct-bases-stat-lbl", text: "retracted" });
-        }
-        if (showAuditShield && model.summary.warnCount > 0) {
-          const warnP = stats.createSpan({ cls: "tct-bases-stat-pill tct-bases-shield-warn" });
-          appendBasesBtnIcon(warnP, "alert-triangle", "!");
-          warnP.createSpan({ cls: "tct-bases-stat-val", text: String(model.summary.warnCount) });
-          warnP.createSpan({ cls: "tct-bases-stat-lbl", text: "review" });
-        }
-        if (showAuditShield && model.summary.passCount > 0) {
-          const okP = stats.createSpan({ cls: "tct-bases-stat-pill tct-bases-shield-ok" });
-          appendBasesBtnIcon(okP, "shield-check", "✓");
-          okP.createSpan({ cls: "tct-bases-stat-val", text: String(model.summary.passCount) });
-          okP.createSpan({ cls: "tct-bases-stat-lbl", text: "verified" });
-        }
-
-        const modeSeg = lensLeft.createDiv({ cls: "tct-bases-mode-seg" });
+        const tabStrip = lensLeft.createDiv({ cls: "tct-bases-underline-tabs" });
         [
-          ["slots", "9 Slots", "Show 9-slot chromatic coding counts & passage drill-down"],
-          ["objectives", "Objectives", "Align coded passages against active Research Objectives"],
-          ["properties", "Properties", "Inspect hydrated tct_* synthesis frontmatter columns"],
+          ["slots", "9 Slots", "9-Slot Chromatic Matrix — coding counts & verbatim passage drill-down"],
+          ["objectives", "Objectives", "Research Objectives Alignment — passages matched against active objectives"],
+          ["properties", "Synthesis Dossier", "All Corpus Sources — thematic cluster, study design, sample N, open gaps & mavericks"],
+          ["gaps", "Gaps & Mavericks", "Open Knowledge Gaps & Mavericks — Slot-7 gaps, structural mavericks & dissenting stances"],
+          ["methodology", "Methodology", "Methodological Breakdown — study design paradigm, sample N, methods (S6), findings (S4) & cautions (S2/3)"],
         ].forEach(([mKey, mLbl, mTip]) => {
-          const mb = modeSeg.createEl("button", {
+          const tb = tabStrip.createEl("button", {
             type: "button",
-            cls: `tct-bases-mode-btn${model.columnMode === mKey ? " is-active" : ""}`,
+            cls: `tct-bases-tab-btn${model.columnMode === mKey ? " is-active" : ""}`,
             text: mLbl,
           });
-          setObsTip(mb, mTip);
-          mb.addEventListener("click", () => {
+          setObsTip(tb, mTip);
+          tb.addEventListener("click", () => {
             this._columnModeOverride = mKey;
             try {
               if (this.config && typeof this.config.set === "function") {
@@ -5527,6 +6511,28 @@ const SynthesisMatrixBasesView = BasesViewBase
             this._renderMatrix();
           });
         });
+
+        if (s.uncodedNotesCount > 0 && codedSourcesCount > 0) {
+          const codedOnlyOn = activeRowFilter === "coded";
+          const rocker = lensLeft.createEl("button", {
+            type: "button",
+            cls: `tct-bases-rocker${codedOnlyOn ? " is-on" : ""}`,
+            attr: { "aria-pressed": codedOnlyOn ? "true" : "false" },
+          });
+          rocker.createSpan({ cls: "tct-bases-rocker-led" });
+          rocker.createSpan({ text: `Coded (${codedSourcesCount})` });
+          rocker.createSpan({ cls: "tct-bases-rocker-state", text: codedOnlyOn ? "ON" : "OFF" });
+          setObsTip(
+            rocker,
+            codedOnlyOn
+              ? `Showing ${codedSourcesCount} coded/literature notes (hiding ${s.uncodedNotesCount} uncoded notes) — Click to show all ${s.totalPapers}`
+              : `Hide ${s.uncodedNotesCount} uncoded notes/manifests and focus on ${codedSourcesCount} coded sources`
+          );
+          rocker.addEventListener("click", () => {
+            this._rowFilterOverride = codedOnlyOn ? "all" : "coded";
+            this._renderMatrix();
+          });
+        }
 
         const acts = lensBar.createDiv({ cls: "tct-bases-actions" });
         const denseBtn = acts.createEl("button", {
@@ -5546,6 +6552,64 @@ const SynthesisMatrixBasesView = BasesViewBase
           this._renderMatrix();
         });
 
+        // 2-Way Latched Emerald Mode-1 Colleague Share Kit Toggle
+        const shareDelivId = this._getShareDeliverableId(baseFile, model.columnMode);
+        this._activeShareDeliverableId = shareDelivId;
+        const shareBtn = acts.createEl("button", {
+          type: "button",
+          cls: "tct-bases-act-btn aa-share-toggle-btn",
+        });
+        appendBasesBtnIcon(shareBtn, "gift", "🎁");
+        const shareLbl = shareBtn.createSpan({ text: "+ Share Kit" });
+        this._shareToggleBtnEl = shareBtn;
+        this._shareToggleLblEl = shareLbl;
+        this._syncShareKitToggleButtonState();
+        shareBtn.addEventListener("click", async (ev) => {
+          if (!PipelineGuideUI) return;
+          if (this._isShareDeliverableStaged(shareDelivId)) {
+            if (typeof PipelineGuideUI.unstageUniversalShareKitAssets === "function") {
+              PipelineGuideUI.unstageUniversalShareKitAssets(this.app, [shareDelivId]);
+            }
+            this._syncShareKitToggleButtonState();
+            if (typeof PipelineGuideUI.showWindowAwareNotice === "function") {
+              PipelineGuideUI.showWindowAwareNotice(hostDoc, "Unloaded Synthesis Matrix table from Colleague Share Kit.");
+            }
+            return;
+          }
+          let mdOut = Core.formatSynthesisMatrixShareMarkdown(model, { scopeLabel });
+          if (this.plugin && typeof this.plugin.getFailClosedIrbExportScrubber === "function") {
+            const scrubber = await this.plugin.getFailClosedIrbExportScrubber();
+            if (scrubber) mdOut = scrubber.scrubStr(mdOut);
+          }
+          const slugMode = String(model.columnMode || "slots").replace(/[^a-z0-9_-]+/gi, "-");
+          const safeBase = String(scopeLabel || "Synthesis_Matrix").replace(/[^a-zA-Z0-9_-]+/g, "_");
+          const virtualAsset = {
+            id: shareDelivId,
+            title: `${scopeLabel} (${model.columnMode})`,
+            fileName: `${safeBase}_${slugMode}.md`,
+            ext: ".md",
+            category: "L3 Synthesis Matrix (.md)",
+            stageId: "l3",
+            content: mdOut,
+            virtualTextContent: mdOut,
+            sizeBytes: mdOut.length,
+          };
+          if (typeof PipelineGuideUI.stageUniversalShareKitAssets === "function") {
+            const wantOpenDrawer = Boolean(ev && ev.shiftKey);
+            await PipelineGuideUI.stageUniversalShareKitAssets(this.app, [virtualAsset], {
+              openCartDrawer: wantOpenDrawer,
+              sourceEl: shareBtn,
+              targetDoc: hostDoc,
+              sourceLabel: "Synthesis Matrix",
+              stageId: "l3",
+            });
+            if (!wantOpenDrawer && typeof PipelineGuideUI.showWindowAwareNotice === "function") {
+              PipelineGuideUI.showWindowAwareNotice(hostDoc, "🎁 Staged Synthesis Matrix (.md) in Colleague Share Kit!");
+            }
+          }
+          this._syncShareKitToggleButtonState();
+        });
+
         const openConBtn = acts.createEl("button", { type: "button", cls: "tct-bases-act-btn is-violet" });
         appendBasesBtnIcon(openConBtn, "sparkles");
         openConBtn.createSpan({ text: "Constellation" });
@@ -5554,19 +6618,171 @@ const SynthesisMatrixBasesView = BasesViewBase
 
         const hydBtn = acts.createEl("button", { type: "button", cls: "tct-bases-act-btn" });
         appendBasesBtnIcon(hydBtn, "database");
-        hydBtn.createSpan({ text: "Hydrate .base" });
-        setObsTip(hydBtn, "Write cluster, study_design, sample_n, maverick, and open_gaps into source notes");
-        hydBtn.addEventListener("click", () => {
+        hydBtn.createSpan({ text: "Hydrate YAML" });
+        setObsTip(hydBtn, "Persist live-inferred cluster, study_design, sample_n, maverick, and open_gaps into source note YAML frontmatter");
+        hydBtn.addEventListener("click", async () => {
           const lastView = this.app.workspace.getLeavesOfType(VIEW_TYPE_CONSTELLATION)[0]?.view;
-          if (lastView && lastView.state && lastView.state.corpus) {
-            this.plugin.hydrateBaseFrontmatterProperties(lastView.state);
+          if (liveSynth && liveSynth.corpus && liveSynth.offlineGraph && !liveSynth.corpus.isDemo) {
+            await this.plugin.hydrateBaseFrontmatterProperties({
+              corpus: liveSynth.corpus,
+              offlineGraph: liveSynth.offlineGraph,
+            });
+            this._renderMatrix();
+          } else if (lastView && lastView.state && lastView.state.corpus && !lastView.state.corpus.isDemo) {
+            await this.plugin.hydrateBaseFrontmatterProperties(lastView.state);
+            this._renderMatrix();
           } else {
             this.plugin.activateView(hydBtn);
           }
         });
 
+        const expMatBtn = acts.createEl("button", { type: "button", cls: "tct-bases-act-btn" });
+        appendBasesBtnIcon(expMatBtn, "download", "💾");
+        expMatBtn.createSpan({ text: "Export ▾" });
+        setObsTip(expMatBtn, "Export active Synthesis Matrix lens as Markdown (.md), Corpus CSV (.csv), or copy Markdown table");
+        const exportMatrixTextToVault = async (ext, rawContent, label) => {
+          let outText = String(rawContent || "");
+          if (this.plugin && typeof this.plugin.getFailClosedIrbExportScrubber === "function") {
+            const scrubber = await this.plugin.getFailClosedIrbExportScrubber();
+            if (scrubber) outText = scrubber.scrubStr(outText);
+          }
+          const outFolder = normalizePath((this.plugin && this.plugin.settings && this.plugin.settings.outputFolder) || "_Constellation_Exports");
+          if (this.plugin && typeof this.plugin.ensureFolder === "function") {
+            await this.plugin.ensureFolder(outFolder);
+          }
+          const safeBase = String(scopeLabel || "Synthesis_Matrix").replace(/[^a-zA-Z0-9_-]+/g, "_");
+          const slugMode = String(model.columnMode || "slots").replace(/[^a-z0-9_-]+/gi, "-");
+          const targetPath = normalizePath(`${outFolder}/${safeBase}_${slugMode}${ext}`);
+          if (this.plugin && typeof this.plugin.writeOrOverwriteText === "function") {
+            await this.plugin.writeOrOverwriteText(targetPath, outText);
+          } else {
+            const existing = this.app.vault.getAbstractFileByPath(targetPath);
+            if (existing instanceof TFile) await this.app.vault.modify(existing, outText);
+            else await this.app.vault.create(targetPath, outText);
+          }
+          if (PipelineGuideUI && typeof PipelineGuideUI.showWindowAwareNotice === "function") {
+            PipelineGuideUI.showWindowAwareNotice(hostDoc, `💾 Exported ${label}: ${targetPath}`);
+          } else {
+            new Notice(`Exported ${label}: ${targetPath}`);
+          }
+        };
+        const buildFallbackModelCsv = () => {
+          const escCsv = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""').replace(/\r?\n+/g, " ")}"`;
+          const hdr = ["Source", "Year", "Citekey", "Tier", "PRISMA", "Stance", ...model.columns.map((c) => c.label)];
+          const csvRows = [hdr.map(escCsv).join(",")];
+          for (const r of model.rows) {
+            const dyn = model.columns.map((c) => {
+              const cell = (r.cells && r.cells[c.key]) || {};
+              if (c.kind === "gap_signal") return (cell.badges || []).map((b) => b.label).join("; ");
+              if (c.kind === "gap_excerpt") return cell.excerpt || "";
+              if (typeof cell.count === "number") return String(cell.count);
+              return cell.displayLabel || cell.value || "";
+            });
+            csvRows.push([r.title, r.year || "", r.citekey || "", r.readingTier || "", r.prismaStatus || "", r.stance || "", ...dyn].map(escCsv).join(","));
+          }
+          return csvRows.join("\n");
+        };
+        expMatBtn.addEventListener("click", (ev) => {
+          if (typeof Menu !== "function") {
+            void exportMatrixTextToVault(".md", Core.formatSynthesisMatrixShareMarkdown(model, { scopeLabel }), "Synthesis Matrix (.md)");
+            return;
+          }
+          const menu = new Menu();
+          menu.addItem((it) =>
+            it
+              .setTitle(`Save Active Lens Table (.md)`)
+              .setIcon("file-text")
+              .onClick(() => {
+                void exportMatrixTextToVault(".md", Core.formatSynthesisMatrixShareMarkdown(model, { scopeLabel }), "Synthesis Matrix (.md)");
+              })
+          );
+          menu.addItem((it) =>
+            it
+              .setTitle(`Save Corpus Synthesis Matrix (.csv)`)
+              .setIcon("table")
+              .onClick(() => {
+                const csvOut =
+                  liveSynth && liveSynth.corpus && liveSynth.offlineGraph
+                    ? Core.exportCorpusMatrixCSV({ corpus: liveSynth.corpus, offlineGraph: liveSynth.offlineGraph })
+                    : buildFallbackModelCsv();
+                void exportMatrixTextToVault(".csv", csvOut, "Synthesis Matrix (.csv)");
+              })
+          );
+          menu.addItem((it) =>
+            it
+              .setTitle(`Copy Active Lens Markdown Table`)
+              .setIcon("copy")
+              .onClick(async () => {
+                let mdOut = Core.formatSynthesisMatrixShareMarkdown(model, { scopeLabel });
+                if (this.plugin && typeof this.plugin.getFailClosedIrbExportScrubber === "function") {
+                  const scrubber = await this.plugin.getFailClosedIrbExportScrubber();
+                  if (scrubber) mdOut = scrubber.scrubStr(mdOut);
+                }
+                await this.plugin.copyToClipboard(mdOut, expMatBtn);
+                if (PipelineGuideUI && typeof PipelineGuideUI.showWindowAwareNotice === "function") {
+                  PipelineGuideUI.showWindowAwareNotice(hostDoc, "📋 Copied Synthesis Matrix Markdown table to clipboard.");
+                }
+              })
+          );
+          if (PipelineGuideUI && typeof PipelineGuideUI.showTrackedWorkspaceMenu === "function") {
+            PipelineGuideUI.showTrackedWorkspaceMenu(this.app, menu, expMatBtn, ev, { useEventPosition: true });
+          } else {
+            menu.showAtMouseEvent(ev);
+          }
+        });
+
+        // ── Methodological Distribution Strip (shown in `methodology` lens) ──
+        if (model.columnMode === "methodology" && s.designCounts && Object.keys(s.designCounts).length > 0) {
+          const mStrip = wrap.createDiv({ cls: "tct-bases-method-strip" });
+          mStrip.createSpan({ cls: "tct-bases-engraved-kicker", text: "STUDY DESIGNS" });
+          const mChips = mStrip.createDiv({ cls: "tct-bases-method-chips" });
+          const orderedDesigns = Object.entries(s.designCounts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+          for (const [dKey, dCnt] of orderedDesigns) {
+            const dMeta = typeof Core.formatStudyDesignMeta === "function"
+              ? Core.formatStudyDesignMeta(dKey === "unclassified" ? "" : dKey)
+              : { label: dKey, fullLabel: dKey };
+            const filterTok = `design:${dKey}`;
+            const isAct = activeRowFilter === filterTok;
+            const dBtn = mChips.createEl("button", {
+              type: "button",
+              cls: `tct-bases-design-chip${isAct ? " is-active" : ""}`,
+              text: `${dMeta.label} (${dCnt})`,
+            });
+            setObsTip(dBtn, `${dMeta.fullLabel}: ${dCnt} source${dCnt === 1 ? "" : "s"} — Click to ${isAct ? "show all designs" : "filter"}`);
+            dBtn.addEventListener("click", () => {
+              this._rowFilterOverride = isAct ? "all" : filterTok;
+              this._renderMatrix();
+            });
+          }
+        }
+
+        if (emptyPresetFallback) {
+          const infoCard = wrap.createDiv({ cls: "tct-bases-empty-card" });
+          infoCard.createSpan({
+            cls: "tct-bases-empty-txt",
+            text: "0 unresolved Slot-7 Knowledge Gaps or structural Mavericks detected in this scope — showing all Markdown sources below for inspection.",
+          });
+        }
+
         if (!model.rows.length) {
-          wrap.createDiv({ cls: "tct-bases-empty", text: "No matching Markdown notes in this Base filter." });
+          const emptyCard = wrap.createDiv({ cls: "tct-bases-empty-card" });
+          emptyCard.createSpan({
+            cls: "tct-bases-empty-txt",
+            text: rawRows.length > 0
+              ? `No sources match active filter (${activeRowFilter}).`
+              : "No matching Markdown notes in this Base filter.",
+          });
+          if (rawRows.length > 0 && activeRowFilter !== "all") {
+            const resetBtn = emptyCard.createEl("button", {
+              type: "button",
+              cls: "tct-bases-act-btn is-violet",
+              text: `Show All ${rawRows.length} Sources`,
+            });
+            resetBtn.addEventListener("click", () => {
+              this._rowFilterOverride = "all";
+              this._renderMatrix();
+            });
+          }
           return;
         }
 
@@ -5579,7 +6795,8 @@ const SynthesisMatrixBasesView = BasesViewBase
         htr.createEl("th", { cls: "tct-bases-col-cycle", text: "PRISMA" });
         htr.createEl("th", { cls: "tct-bases-col-cycle", text: "Stance" });
         for (const col of model.columns) {
-          const th = htr.createEl("th", { cls: "tct-bases-col-dyn" });
+          const isWide = col.kind === "gap_excerpt";
+          const th = htr.createEl("th", { cls: `tct-bases-col-dyn${isWide ? " is-wide-excerpt" : ""}` });
           const thChip = th.createSpan({ cls: `tct-bases-th-chip${col.hex ? " has-swatch" : ""}` });
           if (col.hex) {
             setCssVar(thChip, "--tct-col-accent", Core.validHex(col.hex, "#a78bfa"));
@@ -5590,12 +6807,21 @@ const SynthesisMatrixBasesView = BasesViewBase
         }
 
         const tbody = table.createEl("tbody");
+        const maxHeat = Math.max(1, Number(s.maxCellCount || 1));
         for (const row of model.rows) {
           const file = fileByPath.get(row.filePath);
           const isRowSelected = Boolean(this.selectedCell && this.selectedCell.filePath === row.filePath);
-          const tr = tbody.createEl("tr", { cls: isRowSelected ? "is-selected-row" : "" });
+          const rowClasses = [];
+          if (isRowSelected) rowClasses.push("is-selected-row");
+          if (row.isMaverick) rowClasses.push("is-maverick-row");
+          if (!row.isLiteratureOrCoded) rowClasses.push("is-uncoded-row");
+          const tr = tbody.createEl("tr", { cls: rowClasses.join(" ") });
           const ptd = tr.createEl("td", { cls: "tct-bases-col-paper" });
           const pRow = ptd.createDiv({ cls: "tct-bases-paper-row" });
+          if (row.isMaverick) {
+            const mavStar = pRow.createSpan({ cls: "tct-bases-mav-mini", text: "★" });
+            setObsTip(mavStar, "Structural Maverick Outlier — high cross-cluster bridge / non-consensus profile");
+          }
           const link = pRow.createEl("button", { type: "button", cls: "tct-bases-paper-link", text: row.title });
           setObsTip(link, `${row.title}\n${row.filePath}`);
           link.addEventListener("click", () => {
@@ -5643,11 +6869,26 @@ const SynthesisMatrixBasesView = BasesViewBase
             const folderHint = row.filePath.includes("/") ? row.filePath.split("/").slice(0, -1).join("/") : "Vault root";
             subRow.createSpan({ cls: "tct-bases-path-hint", text: folderHint });
           }
+          if (Array.isArray(row.slotSpectrum) && row.slotSpectrum.length > 0) {
+            const spark = subRow.createSpan({ cls: "tct-bases-row-sparkbar" });
+            for (const segInfo of row.slotSpectrum) {
+              const segHex = Core.validHex(segInfo.hex, "#a78bfa");
+              const seg = spark.createSpan({ cls: `tct-bases-row-sparkseg${isNearWhiteSlotHex(segHex) ? " is-near-white" : ""}` });
+              setCssVar(seg, "--tct-seg-grow", String(segInfo.count));
+              setCssVar(seg, "--tct-seg-color", segHex);
+            }
+            setObsTip(
+              spark,
+              row.slotSpectrum.map((sg) => `S${sg.slotNum} ${sg.label}: ${sg.count}`).join(" · ")
+            );
+          }
           if (row.totalCoded > 0) {
             subRow.createSpan({
               cls: "tct-bases-row-total",
               text: `${row.totalCoded} highlight${row.totalCoded === 1 ? "" : "s"}`,
             });
+          } else if (!row.citekey) {
+            subRow.createSpan({ cls: "tct-bases-uncoded-tag", text: "uncoded" });
           }
 
           const makeCycleTd = (fieldKey, fieldTitle, rawVal) => {
@@ -5664,49 +6905,217 @@ const SynthesisMatrixBasesView = BasesViewBase
               if (file) this._cycleFrontmatterField(file, fieldKey, rawVal);
             });
           };
-          const pgCoreCycle = (typeof AporiaPipelineGuideCore !== "undefined" ? AporiaPipelineGuideCore : (typeof globalThis !== "undefined" && globalThis.AporiaPipelineGuideCore)) || null;
-          const tierCycleKey = (pgCoreCycle && pgCoreCycle.resolveFrontmatterKey && pgCoreCycle.resolveFrontmatterKey("readingTier")) || "reading_tier";
-          const stanceCycleKey = (pgCoreCycle && pgCoreCycle.resolveFrontmatterKey && pgCoreCycle.resolveFrontmatterKey("stance")) || "stance";
+          const tierCycleKey = (pgCore && pgCore.resolveFrontmatterKey && pgCore.resolveFrontmatterKey("readingTier")) || "reading_tier";
+          const stanceCycleKey = (pgCore && pgCore.resolveFrontmatterKey && pgCore.resolveFrontmatterKey("stance")) || "stance";
           makeCycleTd(tierCycleKey, "Reading Tier", row.readingTier);
           makeCycleTd("prisma_status", "PRISMA Status", row.prismaStatus);
           makeCycleTd(stanceCycleKey, "Epistemic Stance", row.stance);
 
+          const renderCountBtn = (td, col, cell, accentHexOverride = "") => {
+            const isSelectedCell = Boolean(
+              this.selectedCell && this.selectedCell.filePath === row.filePath && this.selectedCell.colKey === col.key
+            );
+            const btn = td.createEl("button", {
+              type: "button",
+              cls: `tct-bases-dot-btn${isSelectedCell ? " is-active" : ""}`,
+            });
+            const accentHex = Core.validHex(accentHexOverride || col.hex || "#a78bfa", "#a78bfa");
+            const heatPct = Math.min(100, Math.max(20, Math.round((cell.count / maxHeat) * 100)));
+            setCssVar(btn, "--tct-cell-accent", accentHex);
+            setCssVar(btn, "--tct-cell-heat", `${heatPct}%`);
+            appendSwatchDot(btn, accentHex);
+            btn.createSpan({ cls: "tct-bases-dot-cnt", text: String(cell.count) });
+            btn.createSpan({ cls: "tct-bases-dot-bar" });
+            setObsTip(btn, `${col.fullLabel}: ${cell.count} passage${cell.count === 1 ? "" : "s"} — Click to inspect verbatim text`);
+            btn.addEventListener("click", () => {
+              this._selectOrToggleInspectorCell({
+                filePath: row.filePath,
+                title: row.title,
+                colKey: col.key,
+                colLabel: col.fullLabel,
+                shortLabel: col.label,
+                hex: accentHex,
+                quotes: cell.quotes || [],
+                zotero: row.zotero || null,
+              });
+              this._renderMatrix();
+            });
+          };
+
+          const renderAuditBadge = (td, rawAudit) => {
+            const av = String(rawAudit || "").toLowerCase();
+            if (!av) {
+              td.createSpan({ cls: "tct-bases-empty-dot", text: "·" });
+              return;
+            }
+            const tone = av === "retracted" ? "crimson" : (av === "pass" || av === "healthy") ? "emerald" : "amber";
+            const lbl = av === "retracted" ? "Retracted" : (av === "pass" || av === "healthy") ? "Verified" : "Review";
+            const b = td.createSpan({ cls: `tct-bases-prop-badge is-tone-${tone}`, text: lbl });
+            setObsTip(b, `Layer 4 Citation Provenance: ${av}`);
+          };
+
           for (const col of model.columns) {
-            const td = tr.createEl("td", { cls: "tct-bases-col-dyn" });
+            const isWide = col.kind === "gap_excerpt";
+            const td = tr.createEl("td", { cls: `tct-bases-col-dyn${isWide ? " is-wide-excerpt" : ""}` });
             const cell = row.cells[col.key] || {};
-            if (col.kind === "prop") {
-              td.createSpan({
-                cls: `tct-bases-prop-val${cell.value ? " is-populated" : ""}`,
-                text: cell.value || "—",
-              });
-            } else if (cell.count > 0) {
-              const isSelectedCell = Boolean(
-                this.selectedCell && this.selectedCell.filePath === row.filePath && this.selectedCell.colKey === col.key
-              );
-              const btn = td.createEl("button", {
-                type: "button",
-                cls: `tct-bases-dot-btn${isSelectedCell ? " is-active" : ""}`,
-              });
-              const accentHex = Core.validHex(col.hex || "#a78bfa", "#a78bfa");
-              setCssVar(btn, "--tct-cell-accent", accentHex);
-              appendSwatchDot(btn, accentHex);
-              btn.createSpan({ cls: "tct-bases-dot-cnt", text: String(cell.count) });
-              setObsTip(btn, `${col.fullLabel}: ${cell.count} passage${cell.count === 1 ? "" : "s"} — Click to inspect`);
-              btn.addEventListener("click", () => {
-                if (isSelectedCell) {
-                  this.selectedCell = null;
-                } else {
-                  this.selectedCell = {
+
+            if (col.kind === "gap_signal") {
+              const badges = Array.isArray(cell.badges) ? cell.badges : [];
+              if (!badges.length) {
+                td.createSpan({ cls: "tct-bases-empty-dot", text: "·" });
+              } else {
+                const stack = td.createDiv({ cls: "tct-bases-signal-stack" });
+                for (const bg of badges) {
+                  stack.createSpan({
+                    cls: `tct-bases-prop-badge is-tone-${bg.tone || "violet"}`,
+                    text: bg.icon === "star" ? `★ ${bg.label}` : bg.label,
+                  });
+                }
+              }
+            } else if (col.kind === "gap_excerpt") {
+              if (cell.excerpt) {
+                const isSel = Boolean(
+                  this.selectedCell && this.selectedCell.filePath === row.filePath && this.selectedCell.colKey === col.key
+                );
+                const exBtn = td.createEl("button", {
+                  type: "button",
+                  cls: `tct-bases-excerpt-btn${isSel ? " is-active" : ""}`,
+                });
+                const preview = cell.excerpt.length > 135 ? `${cell.excerpt.slice(0, 134)}…` : cell.excerpt;
+                exBtn.createSpan({ cls: "tct-bases-excerpt-quote", text: `“${preview}”` });
+                if (cell.pageLabel) {
+                  exBtn.createSpan({ cls: "tct-bases-quote-pg", text: `p. ${cell.pageLabel}` });
+                }
+                setObsTip(
+                  exBtn,
+                  `${cell.isTensionFallback ? "Slot 2/3 Caution/Tension" : "Slot 7 Open Knowledge Gap"} — Click to inspect all (${(cell.quotes || []).length}) passage(s)`
+                );
+                exBtn.addEventListener("click", () => {
+                  this._selectOrToggleInspectorCell({
                     filePath: row.filePath,
                     title: row.title,
                     colKey: col.key,
                     colLabel: col.fullLabel,
-                    hex: accentHex,
+                    shortLabel: "Gaps",
+                    hex: col.hex || "#E56EEE",
                     quotes: cell.quotes || [],
-                  };
+                    zotero: row.zotero || null,
+                  });
+                  this._renderMatrix();
+                });
+              } else {
+                td.createSpan({ cls: "tct-bases-empty-dot", text: "·" });
+              }
+            } else if (col.kind === "prop_cluster") {
+              if (cell.value) {
+                const b = td.createSpan({
+                  cls: `tct-bases-prop-badge is-tone-violet${cell.inferred ? " is-live-inferred" : ""}`,
+                  text: cell.value,
+                });
+                setObsTip(
+                  b,
+                  cell.inferred
+                    ? `Thematic Cluster: ${cell.value} (live offline synthesis — click Hydrate YAML to save to frontmatter)`
+                    : `Thematic Cluster: ${cell.value}`
+                );
+              } else {
+                td.createSpan({ cls: "tct-bases-empty-dot", text: "·" });
+              }
+            } else if (col.kind === "prop_design") {
+              if (cell.value) {
+                const b = td.createSpan({
+                  cls: `tct-bases-prop-badge is-tone-${cell.tone || "violet"}${cell.inferred ? " is-live-inferred" : ""}`,
+                  text: cell.value,
+                });
+                setObsTip(
+                  b,
+                  cell.inferred
+                    ? `${cell.fullLabel || cell.value} (inferred from coded Methods/ text — click Hydrate YAML to persist)`
+                    : (cell.fullLabel || cell.value)
+                );
+              } else {
+                td.createSpan({ cls: "tct-bases-empty-dot", text: "·" });
+              }
+            } else if (col.kind === "prop_sample") {
+              if (cell.value) {
+                const sp = td.createSpan({
+                  cls: `tct-bases-lcd-sample${cell.inferred ? " is-live-inferred" : ""}`,
+                  text: /^n\s*=/i.test(cell.value) ? cell.value : `N=${cell.value}`,
+                });
+                setObsTip(sp, cell.inferred ? "Extracted sample size (click Hydrate YAML to persist)" : `Sample size: ${cell.value}`);
+              } else {
+                td.createSpan({ cls: "tct-bases-empty-dot", text: "·" });
+              }
+            } else if (col.kind === "prop_audit") {
+              renderAuditBadge(td, cell.value);
+            } else if (col.kind === "prop") {
+              if (cell.propKind === "cluster") {
+                if (cell.value) {
+                  const b = td.createSpan({
+                    cls: `tct-bases-prop-badge is-tone-violet${cell.inferred ? " is-live-inferred" : ""}`,
+                    text: cell.value,
+                  });
+                  setObsTip(
+                    b,
+                    cell.inferred
+                      ? `Thematic Cluster: ${cell.value} (live offline synthesis — click Hydrate YAML to persist)`
+                      : `Thematic Cluster: ${cell.value}`
+                  );
+                } else {
+                  td.createSpan({ cls: "tct-bases-empty-dot", text: "·" });
                 }
-                this._renderMatrix();
-              });
+              } else if (cell.propKind === "studyDesign") {
+                const disp = cell.displayLabel || cell.value;
+                if (disp) {
+                  const b = td.createSpan({
+                    cls: `tct-bases-prop-badge is-tone-${cell.tone || "violet"}${cell.inferred ? " is-live-inferred" : ""}`,
+                    text: disp,
+                  });
+                  setObsTip(
+                    b,
+                    cell.inferred
+                      ? `${cell.fullLabel || disp} (live offline synthesis — click Hydrate YAML to persist)`
+                      : (cell.fullLabel || disp)
+                  );
+                } else {
+                  td.createSpan({ cls: "tct-bases-empty-dot", text: "·" });
+                }
+              } else if (cell.propKind === "sampleN") {
+                if (cell.value) {
+                  const sp = td.createSpan({
+                    cls: `tct-bases-lcd-sample${cell.inferred ? " is-live-inferred" : ""}`,
+                    text: /^n\s*=/i.test(cell.value) ? cell.value : `N=${cell.value}`,
+                  });
+                  setObsTip(sp, cell.inferred ? "Extracted sample size (click Hydrate YAML to persist)" : `Sample size: ${cell.value}`);
+                } else {
+                  td.createSpan({ cls: "tct-bases-empty-dot", text: "·" });
+                }
+              } else if (cell.propKind === "openGaps") {
+                if (Number(cell.count || 0) > 0) {
+                  renderCountBtn(td, col, cell, col.hex || "#E56EEE");
+                } else {
+                  td.createSpan({ cls: "tct-bases-empty-dot", text: "·" });
+                }
+              } else if (cell.propKind === "maverick") {
+                if (cell.isMaverick) {
+                  const b = td.createSpan({
+                    cls: `tct-bases-prop-badge is-tone-amber${cell.inferred ? " is-live-inferred" : ""}`,
+                    text: "★ Maverick",
+                  });
+                  setObsTip(b, "Structural Maverick Outlier — non-consensus cross-cluster bridge");
+                } else {
+                  td.createSpan({ cls: "tct-bases-empty-dot", text: "·" });
+                }
+              } else if (cell.propKind === "auditStatus") {
+                renderAuditBadge(td, cell.value);
+              } else {
+                td.createSpan({
+                  cls: `tct-bases-prop-val${cell.value ? " is-populated" : ""}`,
+                  text: cell.value || "·",
+                });
+              }
+            } else if (cell.count > 0) {
+              renderCountBtn(td, col, cell);
             } else {
               td.createSpan({ cls: "tct-bases-empty-dot", text: "·" });
             }
@@ -5717,13 +7126,43 @@ const SynthesisMatrixBasesView = BasesViewBase
           const selFile = fileByPath.get(this.selectedCell.filePath);
           const drw = wrap.createDiv({ cls: "tct-bases-quote-drawer" });
           setCssVar(drw, "--tct-drawer-accent", Core.validHex(this.selectedCell.hex || "#a78bfa", "#a78bfa"));
+
+          if (this._inspectorTabs.length > 1) {
+            const tabRow = drw.createDiv({ cls: "tct-bases-inspector-tabs" });
+            for (let ti = 0; ti < this._inspectorTabs.length; ti++) {
+              const tab = this._inspectorTabs[ti];
+              const isActTab = tab.filePath === this.selectedCell.filePath && tab.colKey === this.selectedCell.colKey;
+              const pill = tabRow.createDiv({ cls: `tct-bases-insp-tab${isActTab ? " is-active" : ""}` });
+              setCssVar(pill, "--tct-tab-accent", Core.validHex(tab.hex || "#a78bfa", "#a78bfa"));
+              const tBtn = pill.createEl("button", { type: "button", cls: "tct-bases-insp-tab-btn" });
+              appendSwatchDot(tBtn, tab.hex);
+              const shortTitle = tab.title.length > 22 ? `${tab.title.slice(0, 21)}…` : tab.title;
+              tBtn.createSpan({ text: `${shortTitle} · ${tab.shortLabel || tab.colLabel}` });
+              tBtn.createSpan({ cls: "tct-bases-insp-tab-cnt", text: `(${(tab.quotes || []).length})` });
+              tBtn.addEventListener("click", () => {
+                this.selectedCell = tab;
+                this._renderMatrix();
+              });
+              const txBtn = pill.createEl("button", { type: "button", cls: "tct-bases-insp-tab-x", text: "×" });
+              setObsTip(txBtn, "Close this comparison tab");
+              txBtn.addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                this._inspectorTabs.splice(ti, 1);
+                if (isActTab) {
+                  this.selectedCell = this._inspectorTabs.length ? this._inspectorTabs[this._inspectorTabs.length - 1] : null;
+                }
+                this._renderMatrix();
+              });
+            }
+          }
+
           const dh = drw.createDiv({ cls: "tct-bases-drawer-head" });
           const dTitle = dh.createDiv({ cls: "tct-bases-drawer-title" });
           appendSwatchDot(dTitle, this.selectedCell.hex);
           dTitle.createEl("strong", { text: this.selectedCell.title });
           dTitle.createSpan({ cls: "tct-bases-kicker", text: this.selectedCell.colLabel });
           dTitle.createSpan({
-            cls: "tct-bases-stat-pill is-violet",
+            cls: "tct-bases-lcd-cell is-violet",
             text: `${this.selectedCell.quotes.length} passage${this.selectedCell.quotes.length === 1 ? "" : "s"}`,
           });
           const dActs = dh.createDiv({ cls: "tct-bases-actions" });
@@ -5731,6 +7170,20 @@ const SynthesisMatrixBasesView = BasesViewBase
           appendBasesBtnIcon(openBtn, "file-text");
           openBtn.createSpan({ text: "Open Note" });
           openBtn.addEventListener("click", () => this.app.workspace.openLinkText(this.selectedCell.filePath, "", false));
+          const selZot = this.selectedCell.zotero;
+          const firstSelectUri =
+            (selZot && selZot.parentKey ? `zotero://select/${selZot.libPath || "library"}/items/${selZot.parentKey}` : "") ||
+            ((this.selectedCell.quotes || []).find((q) => q && q.zoteroSelectUri) || {}).zoteroSelectUri ||
+            "";
+          if (firstSelectUri) {
+            const zotBtn = dActs.createEl("button", { type: "button", cls: "tct-bases-act-btn" });
+            appendBasesBtnIcon(zotBtn, "library", "📚");
+            zotBtn.createSpan({ text: "Zotero" });
+            setObsTip(zotBtn, `Select source item in Zotero Desktop (${firstSelectUri})`);
+            zotBtn.addEventListener("click", () => {
+              this.plugin.openExternalUri(firstSelectUri, { source: { title: this.selectedCell.title, zotero: selZot } });
+            });
+          }
           if (selFile) {
             const popNoteBtn = dActs.createEl("button", { type: "button", cls: "tct-bases-icon-btn" });
             appendBasesBtnIcon(popNoteBtn, "external-link", "↗");
@@ -5739,8 +7192,9 @@ const SynthesisMatrixBasesView = BasesViewBase
           }
           const xBtn = dActs.createEl("button", { type: "button", cls: "tct-bases-icon-btn" });
           appendBasesBtnIcon(xBtn, "x", "×");
-          setObsTip(xBtn, "Close passage preview drawer");
+          setObsTip(xBtn, this._inspectorTabs.length > 1 ? "Close all passage tabs" : "Close passage preview drawer");
           xBtn.addEventListener("click", () => {
+            this._inspectorTabs = [];
             this.selectedCell = null;
             this._renderMatrix();
           });
@@ -5748,10 +7202,81 @@ const SynthesisMatrixBasesView = BasesViewBase
             drw.createDiv({ cls: "tct-bases-empty", text: "Matched via note metadata or objective keywords." });
           } else {
             const qGrid = drw.createDiv({ cls: "tct-bases-quote-list" });
-            for (const q of this.selectedCell.quotes.slice(0, 8)) {
+            for (const q of this.selectedCell.quotes.slice(0, 12)) {
               const qc = qGrid.createDiv({ cls: "tct-bases-quote-card" });
-              qc.createSpan({ cls: "tct-bases-quote-txt", text: `“${q.text}”` });
-              if (q.pageLabel) qc.createSpan({ cls: "tct-bases-quote-pg", text: `p. ${q.pageLabel}` });
+              const qBody = qc.createDiv({ cls: "tct-bases-quote-body" });
+              qBody.createSpan({ cls: "tct-bases-quote-txt", text: `“${q.text}”` });
+              if (q.userComment || q.aiRationale) {
+                qBody.createDiv({
+                  cls: "tct-bases-quote-note",
+                  text: [q.userComment ? `Note: ${q.userComment}` : "", q.aiRationale ? `[AI] ${q.aiRationale}` : ""].filter(Boolean).join(" · "),
+                });
+              }
+              const qMeta = qc.createDiv({ cls: "tct-bases-quote-jumps" });
+              if (q.pageLabel) qMeta.createSpan({ cls: "tct-bases-quote-pg", text: `p. ${q.pageLabel}` });
+              const pseudoAtom = {
+                pageLabel: q.pageLabel || "",
+                verbatimQuote: q.text || "",
+                locator: {
+                  notePath: this.selectedCell.filePath,
+                  lineStart: q.line || 0,
+                  zoteroAttachmentKey: q.zoteroAttachmentKey || "",
+                  zoteroAnnotationKey: q.zoteroAnnotationKey || "",
+                },
+                backlinks: {
+                  zoteroPdfUri: q.zoteroPdfUri || "",
+                  zotflowUri: q.zotflowUri || "",
+                  zoteroSelectUri: q.zoteroSelectUri || "",
+                },
+              };
+              const pdfJumpUri = this.plugin.resolveBestPdfUri(pseudoAtom, { title: this.selectedCell.title, zotero: selZot });
+              if (pdfJumpUri) {
+                const pdfBtn = qMeta.createEl("button", { type: "button", cls: "tct-bases-jump-btn is-pdf" });
+                appendBasesBtnIcon(pdfBtn, "file-symlink", "📄");
+                pdfBtn.createSpan({ text: "PDF ↗" });
+                setObsTip(pdfBtn, `Open highlighted PDF page${q.pageLabel ? ` (p. ${q.pageLabel})` : ""} in Zotero Desk or Zotero Reader`);
+                pdfBtn.addEventListener("click", () => {
+                  this.plugin.openExternalUri(pdfJumpUri, {
+                    atom: pseudoAtom,
+                    source: { title: this.selectedCell.title, zotero: selZot, obsidian: { primaryNotePath: this.selectedCell.filePath } },
+                    newWindow: false,
+                  });
+                });
+                if (this.plugin.getZoteroDeskApi() && PipelineGuideUI && typeof PipelineGuideUI.pairButtonWithDualOpenPopout === "function") {
+                  PipelineGuideUI.pairButtonWithDualOpenPopout(pdfBtn, {
+                    winTip: `Open PDF${q.pageLabel ? ` (p. ${q.pageLabel})` : ""} in a floating Zotero Desk Reader window`,
+                    onNewWindowOpen: () => {
+                      this.plugin.openExternalUri(pdfJumpUri, {
+                        atom: pseudoAtom,
+                        source: { title: this.selectedCell.title, zotero: selZot, obsidian: { primaryNotePath: this.selectedCell.filePath } },
+                        newWindow: true,
+                      });
+                    },
+                  });
+                }
+              }
+              if (selFile && q.line > 0) {
+                const lnBtn = qMeta.createEl("button", { type: "button", cls: "tct-bases-jump-btn", text: `L${q.line}` });
+                setObsTip(lnBtn, `Jump to line ${q.line} in ${selFile.basename}`);
+                lnBtn.addEventListener("click", async () => {
+                  if (PipelineGuideUI && typeof PipelineGuideUI.openObsidianFileTarget === "function") {
+                    await PipelineGuideUI.openObsidianFileTarget(this.app, { file: selFile, lineNumber: q.line }, { newWindow: false });
+                  } else {
+                    const leaf = this.app.workspace.getLeaf("tab");
+                    await leaf.openFile(selFile, { eState: { line: Math.max(0, q.line - 1) } });
+                  }
+                });
+                if (PipelineGuideUI && typeof PipelineGuideUI.pairButtonWithDualOpenPopout === "function") {
+                  PipelineGuideUI.pairButtonWithDualOpenPopout(lnBtn, {
+                    winTip: `Open ${selFile.basename} at line ${q.line} in a floating pop-out window`,
+                    onNewWindowOpen: async () => {
+                      if (PipelineGuideUI && typeof PipelineGuideUI.openObsidianFileTarget === "function") {
+                        await PipelineGuideUI.openObsidianFileTarget(this.app, { file: selFile, lineNumber: q.line }, { newWindow: true });
+                      }
+                    },
+                  });
+                }
+              }
             }
           }
         }
@@ -5775,7 +7300,7 @@ class TaxonomyConstellationPlugin extends Plugin {
       try {
         this.registerBasesView("taxonomy-synthesis-matrix", {
           name: "Synthesis Matrix",
-          icon: "grid-3x3",
+          icon: "table-2",
           factory: (controller, containerEl) => new SynthesisMatrixBasesView(controller, containerEl, this),
           options: () => [
             {
@@ -5783,11 +7308,24 @@ class TaxonomyConstellationPlugin extends Plugin {
               key: "columnMode",
               displayName: "Matrix Columns",
               options: {
-                slots: "Taxonomy Slots (1–9)",
-                objectives: "Active Objectives",
-                properties: "Hydrated Properties",
+                slots: "9-Slot Chromatic Matrix",
+                objectives: "Active Research Objectives",
+                properties: "Corpus Synthesis Dossier (All Sources)",
+                gaps: "Open Knowledge Gaps & Mavericks",
+                methodology: "Methodological Breakdown",
               },
               default: "slots",
+            },
+            {
+              type: "dropdown",
+              key: "rowFilter",
+              displayName: "Row Scope",
+              options: {
+                all: "All Markdown Sources",
+                coded: "Coded / Literature Sources Only",
+                gaps_mavericks: "Open Gaps, Mavericks & Tensions Only",
+              },
+              default: "all",
             },
             { type: "toggle", key: "showAuditShield", displayName: "Show Layer 4 Audit Shield", default: true },
             { type: "toggle", key: "compactRows", displayName: "Compact Rows", default: false },
@@ -5918,9 +7456,23 @@ class TaxonomyConstellationPlugin extends Plugin {
         }
       })
     );
+
+    // Keep Aporia .base leaves upgraded & skinned even if user switches to a custom native table/cards view
+    this.registerEvent(this.app.workspace.on("layout-change", () => this._scheduleAporiaBasesLeafSync()));
+    this.registerEvent(this.app.workspace.on("active-leaf-change", () => this._scheduleAporiaBasesLeafSync()));
+    if (typeof this.app.workspace.onLayoutReady === "function") {
+      this.app.workspace.onLayoutReady(() => this._scheduleAporiaBasesLeafSync());
+    } else {
+      this._scheduleAporiaBasesLeafSync();
+    }
   }
 
   onunload() {
+    if (this._basesSyncTimer) {
+      clearTimeout(this._basesSyncTimer);
+      this._basesSyncTimer = null;
+    }
+    this._teardownNativeAporiaBasesHeaders();
     if (this._shimmerTimer) {
       clearTimeout(this._shimmerTimer);
       this._shimmerTimer = null;
@@ -7308,8 +8860,9 @@ class TaxonomyConstellationPlugin extends Plugin {
       }
     }
     const win = typeof window !== "undefined" ? window : null;
+    const paneMode = opts && opts.newWindow && !(Platform && Platform.isMobileApp) ? "window" : "split-right";
     if (zdApi && typeof zdApi.openPdfInReaderTab === "function" && /^zotero:\/\/open-pdf\//i.test(finalUri)) {
-      return Promise.resolve(zdApi.openPdfInReaderTab(finalUri, "split-right"))
+      return Promise.resolve(zdApi.openPdfInReaderTab(finalUri, paneMode))
         .then((ok) => {
           if (ok) return true;
           if (win && typeof win.open === "function") win.open(finalUri, "_blank");
@@ -7343,7 +8896,7 @@ class TaxonomyConstellationPlugin extends Plugin {
     return { file: createdFile, created: true };
   }
 
-  async openOrCreateIndividualNote(extracted, { focusQuote = "" } = {}) {
+  async openOrCreateIndividualNote(extracted, { focusQuote = "", newWindow = false } = {}) {
     if (!extracted || !extracted.matched || !extracted.filePath) return false;
     const { file, created } = await this.materializeIndividualNoteFile(extracted);
     if (!(file instanceof TFile)) return false;
@@ -7371,12 +8924,16 @@ class TaxonomyConstellationPlugin extends Plugin {
     if (created) {
       new Notice(`Opened individual note: ${extracted.fileName}`);
     }
-    const leaf = this.app.workspace.getLeaf("tab");
+    if (PipelineGuideUI && typeof PipelineGuideUI.openObsidianFileTarget === "function") {
+      return await PipelineGuideUI.openObsidianFileTarget(this.app, { file, lineNumber: targetLine + 1 }, { newWindow });
+    }
+    const leaf = this.app.workspace.getLeaf(newWindow && !(Platform && Platform.isMobileApp) ? "window" : "tab");
     await leaf.openFile(file, { eState: { line: targetLine } });
     return true;
   }
 
-  async openPaperNoteSmart(source) {
+  async openPaperNoteSmart(source, opts = {}) {
+    const wantWin = Boolean(opts && opts.newWindow);
     const filePath = source?.obsidian?.primaryNotePath || "";
     if (!filePath) return;
     let f = this.app.vault.getAbstractFileByPath(filePath);
@@ -7413,7 +8970,7 @@ class TaxonomyConstellationPlugin extends Plugin {
                 individualNotesFolder: this.getIndividualNotesFolder(),
               });
               if (ex.matched) {
-                await this.openOrCreateIndividualNote(ex);
+                await this.openOrCreateIndividualNote(ex, { newWindow: wantWin });
                 return;
               }
             }
@@ -7428,8 +8985,7 @@ class TaxonomyConstellationPlugin extends Plugin {
         }
       } catch (_) {}
     }
-    const leaf = this.app.workspace.getLeaf("tab");
-    await leaf.openFile(f);
+    await this.openVaultPath(filePath, { newWindow: wantWin });
   }
 
   async openVaultPath(filePath, opts = {}) {
@@ -7463,7 +9019,8 @@ class TaxonomyConstellationPlugin extends Plugin {
     }
   }
 
-  async openNoteAtAtom(atom, source = null) {
+  async openNoteAtAtom(atom, source = null, opts = {}) {
+    const wantWin = Boolean(opts && opts.newWindow);
     if (!atom || !atom.locator || !atom.locator.notePath) return;
     let f = this.app.vault.getAbstractFileByPath(atom.locator.notePath);
     if (!(f instanceof TFile)) {
@@ -7487,7 +9044,7 @@ class TaxonomyConstellationPlugin extends Plugin {
           individualNotesFolder: this.getIndividualNotesFolder(),
         });
         if (extracted.matched) {
-          const opened = await this.openOrCreateIndividualNote(extracted, { focusQuote: atom.verbatimQuote });
+          const opened = await this.openOrCreateIndividualNote(extracted, { focusQuote: atom.verbatimQuote, newWindow: wantWin });
           if (opened) return;
         }
       }
@@ -7511,7 +9068,11 @@ class TaxonomyConstellationPlugin extends Plugin {
         targetLine++;
       }
     } catch (_) {}
-    const leaf = this.app.workspace.getLeaf("tab");
+    if (PipelineGuideUI && typeof PipelineGuideUI.openObsidianFileTarget === "function") {
+      await PipelineGuideUI.openObsidianFileTarget(this.app, { file: f, lineNumber: targetLine + 1 }, { newWindow: wantWin });
+      return;
+    }
+    const leaf = this.app.workspace.getLeaf(wantWin && !(Platform && Platform.isMobileApp) ? "window" : "tab");
     await leaf.openFile(f, { eState: { line: targetLine } });
   }
 
@@ -7951,6 +9512,146 @@ class TaxonomyConstellationPlugin extends Plugin {
     new Notice(`Saved PRISMA 2020 + TARCiS log: ${targetPath}`);
   }
 
+  async maybeUpgradeLegacyBaseFile(baseFile) {
+    if (!(baseFile instanceof TFile) || baseFile.extension !== "base") return false;
+    if (typeof Core.upgradeLegacyConstellationBaseYAML !== "function") return false;
+    if (!this._upgradingBasePaths) this._upgradingBasePaths = new Set();
+    if (this._upgradingBasePaths.has(baseFile.path)) return false;
+    try {
+      const raw = await this.app.vault.cachedRead(baseFile);
+      const res = Core.upgradeLegacyConstellationBaseYAML(raw);
+      const upgradedYaml = typeof res === "string" ? res : (res && res.changed && typeof res.yaml === "string" ? res.yaml : raw);
+      if (upgradedYaml && upgradedYaml !== raw) {
+        this._upgradingBasePaths.add(baseFile.path);
+        try {
+          await this.app.vault.modify(baseFile, upgradedYaml);
+          return true;
+        } finally {
+          setTimeout(() => {
+            try { this._upgradingBasePaths.delete(baseFile.path); } catch (_) {}
+          }, 800);
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  _scheduleAporiaBasesLeafSync() {
+    if (this._basesSyncTimer) clearTimeout(this._basesSyncTimer);
+    this._basesSyncTimer = setTimeout(() => {
+      this._basesSyncTimer = null;
+      void this._syncOpenAporiaBasesLeaves();
+    }, 60);
+  }
+
+  _teardownNativeAporiaBasesHeaders() {
+    try {
+      const ws = this.app && this.app.workspace;
+      if (!ws || typeof ws.iterateAllLeaves !== "function") return;
+      ws.iterateAllLeaves((leaf) => {
+        const cEl = leaf && leaf.view && leaf.view.containerEl;
+        if (!cEl || typeof cEl.querySelectorAll !== "function") return;
+        for (const host of cEl.querySelectorAll(".tct-bases-native-uhead-host")) {
+          for (const u of host.querySelectorAll(".aa-uhead")) {
+            if (u && typeof u.__aaDestroyFloatingDock === "function") u.__aaDestroyFloatingDock();
+          }
+          host.remove();
+        }
+      });
+    } catch (_) {}
+  }
+
+  async _syncOpenAporiaBasesLeaves() {
+    try {
+      const ws = this.app && this.app.workspace;
+      if (!ws || typeof ws.iterateAllLeaves !== "function") return;
+      const outFolder = normalizePath(String((this.settings && this.settings.outputFolder) || "_Constellation_Exports").trim() || "_Constellation_Exports");
+      const leaves = [];
+      ws.iterateAllLeaves((leaf) => {
+        const v = leaf && leaf.view;
+        const vt = v && typeof v.getViewType === "function" ? v.getViewType() : "";
+        if (vt === "bases") leaves.push(leaf);
+      });
+      for (const leaf of leaves) {
+        const v = leaf.view;
+        const file = v && v.file instanceof TFile ? v.file : null;
+        if (!file) continue;
+        await this.maybeUpgradeLegacyBaseFile(file);
+        const leafContent = v.containerEl;
+        const viewContent = leafContent && typeof leafContent.querySelector === "function"
+          ? leafContent.querySelector(".view-content")
+          : null;
+        if (!leafContent || !viewContent) continue;
+        if (viewContent.querySelector(".tct-bases-matrix-root")) {
+          for (const h of viewContent.querySelectorAll(".tct-bases-native-uhead-host")) {
+            for (const u of h.querySelectorAll(".aa-uhead")) {
+              if (u && typeof u.__aaDestroyFloatingDock === "function") u.__aaDestroyFloatingDock();
+            }
+            h.remove();
+          }
+          continue;
+        }
+        const raw = await this.app.vault.cachedRead(file);
+        const isAporiaBase =
+          file.path.startsWith(`${outFolder}/`) ||
+          file.path.startsWith("_Constellation_Exports/") ||
+          file.path.startsWith("_Triage_Reports/") ||
+          raw.includes("taxonomy-synthesis-matrix") ||
+          raw.includes("tct_") ||
+          raw.includes("tpt_");
+        if (!isAporiaBase) continue;
+        leafContent.classList.add("tct-bases-host-leaf");
+        let nativeHost = viewContent.querySelector(".tct-bases-native-uhead-host");
+        if (!nativeHost && PipelineGuideUI && typeof PipelineGuideUI.renderUnifiedHeader === "function") {
+          const hostDoc = viewContent.ownerDocument || (typeof document !== "undefined" ? document : null);
+          if (!hostDoc) continue;
+          const uiTheme = getTctUiTheme(hostDoc);
+          nativeHost = hostDoc.createElement("div");
+          nativeHost.className = "tct-brand-bar tct-bases-top-uhead-host tct-bases-native-uhead-host";
+          viewContent.insertBefore(nativeHost, viewContent.firstChild || null);
+          const uhead = PipelineGuideUI.renderUnifiedHeader(nativeHost, this.app, {
+            variant: "workspace",
+            extraClass: "tct-brand-top tct-bases-top-uhead",
+            logoClass: "tct-logo-graphic",
+            titleClass: "tct-brand-title",
+            rightClass: "tct-brand-right",
+            dockClass: "tct-suite-dock",
+            tone: "constellation",
+            stageId: "l3",
+            microLabel: "MATRIX",
+            selfTarget: "synthesis-matrix",
+            bentoSvg: renderConstellationLogoBentoSVG(uiTheme),
+            title: "Synthesis Matrix",
+            theme: uiTheme,
+            pathChip: { path: file.path, icon: "folder" },
+            navView: v,
+          });
+          if (uhead && uhead.logoHostEl) {
+            while (uhead.logoHostEl.firstChild) uhead.logoHostEl.removeChild(uhead.logoHostEl.firstChild);
+            appendSafeTctLogoSvg(uhead.logoHostEl, renderConstellationLogoBentoSVG(uiTheme));
+          }
+          const brandRight = uhead && uhead.rightEl;
+          if (brandRight) {
+            if (typeof PipelineGuideUI.appendBetaBadge === "function") {
+              PipelineGuideUI.appendBetaBadge(brandRight, this.app, {
+                sourcePluginId: "taxonomy-constellation",
+                sourcePluginName: "Taxonomy Constellation",
+              });
+            }
+            if (typeof PipelineGuideUI.appendSuiteDoctorButton === "function") {
+              PipelineGuideUI.appendSuiteDoctorButton(brandRight, this.app, {
+                compact: true,
+                sourcePluginId: "taxonomy-constellation",
+                sourcePluginName: "Taxonomy Constellation",
+              });
+            }
+            appendTctAporiaAtelierMark(brandRight, "Synthesis Matrix", { iconOnly: true });
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
   async openOrCreateSynthesisMatrixBase() {
     const outFolder = normalizePath(String(this.settings.outputFolder || "_Constellation_Exports").trim() || "_Constellation_Exports");
     await this.ensureFolder(outFolder);
@@ -7963,7 +9664,35 @@ class TaxonomyConstellationPlugin extends Plugin {
         : "";
       const yaml = Core.exportObsidianBaseYAML({ scopeFolder, scopeName: scopeFolder || "Vault Corpus" });
       file = await this.app.vault.create(targetPath, yaml);
+    } else {
+      await this.maybeUpgradeLegacyBaseFile(file);
     }
+
+    let existingLeaf = null;
+    if (this.app.workspace && typeof this.app.workspace.iterateAllLeaves === "function") {
+      this.app.workspace.iterateAllLeaves((l) => {
+        if (existingLeaf || !l) return;
+        const vf = l.view && l.view.file;
+        const stFile = typeof l.getViewState === "function" ? (l.getViewState()?.state?.file || "") : "";
+        if ((vf && vf.path === file.path) || stFile === file.path) {
+          existingLeaf = l;
+        }
+      });
+    } else if (this.app.workspace && typeof this.app.workspace.getLeavesOfType === "function") {
+      const baseLeaves = this.app.workspace.getLeavesOfType("bases") || [];
+      existingLeaf = baseLeaves.find((l) => l && l.view && l.view.file && l.view.file.path === file.path) || null;
+    }
+
+    if (existingLeaf) {
+      if (typeof this.app.workspace.revealLeaf === "function") {
+        await this.app.workspace.revealLeaf(existingLeaf);
+      }
+      if (typeof this.app.workspace.setActiveLeaf === "function") {
+        this.app.workspace.setActiveLeaf(existingLeaf, { focus: true });
+      }
+      return file;
+    }
+
     const leaf = this.app.workspace.getLeaf("tab");
     await leaf.openFile(file);
     return file;

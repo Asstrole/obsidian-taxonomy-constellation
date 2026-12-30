@@ -1173,10 +1173,67 @@ test("1.9.0 buildBasesSynthesisMatrixModel, nextMatrixFieldCycleValue, and expor
 
   const mProps = Core.buildBasesSynthesisMatrixModel(rows, { columnMode: "properties" });
   assert.equal(mProps.rows[0].cells.cluster.value, "C1");
+  assert.equal(mProps.rows[0].totalCoded, 5, "totalCoded stays accurate even in properties mode (fixes 0/N active bug)");
+  assert.equal(mProps.summary.codedSourcesCount, 2);
+
+  const mGaps = Core.buildBasesSynthesisMatrixModel(rows, {
+    columnMode: "gaps",
+    rowFilter: "gaps_mavericks",
+    inferredMap: {
+      "01_Auth/@locher2015.md": { cluster: "C1", study_design: "controlled-experiment", sample_n: 120, maverick: true, open_gaps: 1 },
+    },
+  });
+  assert.equal(mGaps.rows.length, 2, "Maverick + retracted rows both surface in gaps_mavericks view");
+
+  const mMeth = Core.buildBasesSynthesisMatrixModel(rows, {
+    columnMode: "methodology",
+    inferredMap: {
+      "01_Auth/@locher2015.md": { study_design: "controlled-experiment", sample_n: 120 },
+    },
+  });
+  assert.equal(mMeth.rows[0].studyDesign, "Experiment");
+  assert.equal(mMeth.rows[0].sampleN, "120");
+
+  const gaugeSvg = Core.renderSynthesisMatrixReadinessGaugeSVG(mProps.summary, { theme: "dark" });
+  assert.ok(gaugeSvg.startsWith("<svg") && gaugeSvg.includes("100%") && !gaugeSvg.includes("NaN"));
+  const shareMd = Core.formatSynthesisMatrixShareMarkdown(mProps, { scopeLabel: "Synthesis_Matrix" });
+  assert.ok(shareMd.includes("# Synthesis_Matrix") && shareMd.includes("@locher2015"));
 
   const yaml = Core.exportObsidianBaseYAML({ scopeFolder: "01_Auth", scopeName: "Auth" });
+  assert.ok(yaml.includes('file.ext == "md"'));
   assert.ok(yaml.includes("type: taxonomy-synthesis-matrix"));
   assert.ok(yaml.includes("columnMode: slots"));
+  assert.ok(yaml.includes("columnMode: properties"));
+  assert.ok(yaml.includes("columnMode: gaps"));
+  assert.ok(yaml.includes("columnMode: methodology"));
+  assert.equal(yaml.includes("type: table"), false, "All 4 built-in Constellation Base views use styled taxonomy-synthesis-matrix");
+
+  const legacyYaml = [
+    "filters:",
+    "  and:",
+    '    - file.inFolder("05_Full_Suite_Stress_Corpus")',
+    "views:",
+    "  - type: taxonomy-synthesis-matrix",
+    '    name: "Synthesis Matrix (Interactive)"',
+    "    columnMode: properties",
+    "  - type: table",
+    '    name: "All Corpus Sources"',
+    "    order:",
+    "      - file.name",
+    "  - type: table",
+    '    name: "Open Knowledge Gaps & Mavericks"',
+    "  - type: table",
+    '    name: "Methodological Breakdown"',
+    "  - type: table",
+    '    name: "My Custom Extra View"',
+  ].join("\n");
+  const upg = Core.upgradeLegacyConstellationBaseYAML(legacyYaml);
+  assert.equal(upg.changed, true);
+  assert.ok(upg.yaml.includes('file.ext == "md"'));
+  assert.ok(upg.yaml.includes("columnMode: gaps"));
+  assert.ok(upg.yaml.includes("columnMode: methodology"));
+  assert.ok(upg.yaml.includes('name: "My Custom Extra View"'), "Preserves user-created custom views");
+  assert.equal(Core.upgradeLegacyConstellationBaseYAML(upg.yaml).changed, false, "Idempotent on second run");
 });
 
 test("1.10.0 Wave 9: stance classification, Toulmin map, Timeline SVG, OpenAlex snowballing & PRISMA TARCiS log", () => {
@@ -1510,4 +1567,195 @@ test("Wave 2 (W2-FA-10, W2-FA-76): tag-tree-core blocks control-char/file/SVG-XS
 
   const singleCaseRename = TagTree.planSubtreeTagRename({ "a/b/x": 2 }, "a/b", "A/B");
   assert.equal(singleCaseRename.valid, true, "Single-tag case normalization rename remains valid");
+});
+
+test("Synthesis Matrix 2-Way Parity: Zotero #tier/#prisma/#stance tags round-trip, fall back on unhydrated notes, and power buildSynthesisMatrixRowsFromCorpus", () => {
+  // 1. 2-way tag extraction + canonical serialization + managed-tag predicate
+  const parsed = Core.extractMatrixFieldsFromTags([
+    { tag: "#tier/full-read" },
+    { tag: "#prisma/included" },
+    "#stance/contrasting",
+    "#custom/keep-me",
+  ]);
+  assert.deepEqual(parsed, {
+    readingTier: "1_Full_Read",
+    prismaStatus: "Included",
+    stance: "Contrasting",
+  });
+  assert.equal(Core.matrixFieldValueToZoteroTag("reading_tier", parsed.readingTier), "#tier/full-read");
+  assert.equal(Core.matrixFieldValueToZoteroTag("prisma_status", parsed.prismaStatus), "#prisma/included");
+  assert.equal(Core.matrixFieldValueToZoteroTag("stance", parsed.stance), "#stance/contrasting");
+  assert.equal(Core.matrixFieldValueToZoteroTag("stance", ""), "");
+  assert.equal(Core.isMatrixManagedZoteroTag("#tier/targeted-skim", "reading_tier"), true);
+  assert.equal(Core.isMatrixManagedZoteroTag("#prisma/screening", "prisma_status"), true);
+  assert.equal(Core.isMatrixManagedZoteroTag("#stance/methodological", "stance"), true);
+  assert.equal(Core.isMatrixManagedZoteroTag("#custom/keep-me", "reading_tier"), false);
+
+  assert.deepEqual(Core.resolveMatrixFieldDisplayMeta("reading_tier", "1_Full_Read"), { label: "Full Read", tone: "emerald" });
+  assert.deepEqual(Core.resolveMatrixFieldDisplayMeta("prisma_status", "Screening"), { label: "Screening", tone: "amber" });
+  assert.deepEqual(Core.resolveMatrixFieldDisplayMeta("stance", "Contrasting"), { label: "Contrasting", tone: "amber" });
+
+  // 2. Zotero item tags survive harvestZotFlowRecords -> harvestCorpus -> buildSynthesisMatrixRowsFromCorpus -> buildBasesSynthesisMatrixModel
+  const zotflowRecords = {
+    libraries: [{ libraryID: 1, libraryType: "user" }],
+    items: [
+      {
+        key: "ZMAT0001",
+        libraryID: 1,
+        itemType: "journalArticle",
+        title: "Alpha Matrix Study",
+        date: "2022",
+        extra: "Citation Key: alpha2022matrix",
+        creators: [{ firstName: "A.", lastName: "Alpha" }],
+        tags: [{ tag: "#tier/full-read" }, { tag: "#prisma/included" }, { tag: "#stance/supporting" }],
+      },
+      { key: "ZPDF0001", libraryID: 1, itemType: "attachment", parentItem: "ZMAT0001" },
+      {
+        key: "ZANN0001",
+        libraryID: 1,
+        itemType: "annotation",
+        parentItem: "ZPDF0001",
+        annotationType: "highlight",
+        annotationColor: "#5FB236",
+        annotationText: "Provenance trails stabilized expert calibration in controlled archival audits.",
+        annotationPageLabel: "7",
+        annotationPosition: JSON.stringify({ pageIndex: 6, rects: [[72, 300, 280, 320]] }),
+      },
+      {
+        key: "ZMAT0002",
+        libraryID: 1,
+        itemType: "journalArticle",
+        title: "Zeta Frontier Study",
+        date: "2025",
+        extra: "Citation Key: zeta2025frontier",
+        creators: [{ firstName: "Z.", lastName: "Zeta" }],
+        tags: [{ tag: "#tier/targeted-skim" }, { tag: "#prisma/screening" }, { tag: "#stance/contrasting" }],
+      },
+    ],
+  };
+  const corpus = Core.harvestCorpus({ zotflowRecords });
+  assert.equal(corpus.sources.length, 2);
+  const alphaSrc = corpus.sources.find((s) => s.citekey === "alpha2022matrix");
+  assert.ok(alphaSrc.tags.includes("#tier/full-read"));
+
+  const offlineGraph = Core.analyzeCorpusOffline(corpus);
+  const rawRows = Core.buildSynthesisMatrixRowsFromCorpus(corpus, offlineGraph, {
+    auditByKey: { ZMAT0002: "warn" },
+  });
+  assert.equal(rawRows.length, 2);
+
+  // Verify year_desc, year_asc, and title sort modes + tag fallback + summary counts
+  const modelDesc = Core.buildBasesSynthesisMatrixModel(rawRows, { columnMode: "properties", sortMode: "year_desc" });
+  assert.equal(modelDesc.rows[0].citekey, "zeta2025frontier");
+  assert.equal(modelDesc.rows[0].readingTier, "2_Targeted_Skim");
+  assert.equal(modelDesc.rows[0].prismaStatus, "Screening");
+  assert.equal(modelDesc.rows[0].stance, "Contrasting");
+  assert.equal(modelDesc.rows[0].auditHealth, "warn");
+  assert.equal(modelDesc.rows[1].citekey, "alpha2022matrix");
+  assert.equal(modelDesc.rows[1].readingTier, "1_Full_Read");
+  assert.equal(modelDesc.rows[1].prismaStatus, "Included");
+  assert.equal(modelDesc.rows[1].stance, "Supporting");
+  assert.ok(modelDesc.rows[1].zotero && modelDesc.rows[1].zotero.parentKey === "ZMAT0001");
+  assert.equal(modelDesc.summary.supportingCount, 1);
+  assert.equal(modelDesc.summary.contrastingCount, 1);
+  assert.equal(modelDesc.summary.warnCount, 1);
+
+  const modelAsc = Core.buildBasesSynthesisMatrixModel(rawRows, { columnMode: "slots", sortMode: "year_asc" });
+  assert.equal(modelAsc.rows[0].citekey, "alpha2022matrix");
+
+  const modelTitle = Core.buildBasesSynthesisMatrixModel(rawRows, { columnMode: "slots", sortMode: "title" });
+  assert.equal(modelTitle.rows[0].title, "Alpha Matrix Study");
+  assert.equal(modelTitle.rows[1].title, "Zeta Frontier Study");
+
+  // 3. Unhydrated Obsidian Markdown note with frontmatter tags falls back cleanly to #tier/#prisma/#stance
+  const unhydratedModel = Core.buildBasesSynthesisMatrixModel([
+    {
+      filePath: "_Literature_Notes/@unhydrated2026.md",
+      title: "Unhydrated Note With Zotero Tags",
+      frontmatter: {
+        citekey: "unhydrated2026",
+        year: 2026,
+        tags: ["#tier/parked", "#prisma/excluded", "#stance/methodological"],
+      },
+      slotCounts: {},
+      slotQuotes: {},
+    },
+  ], { columnMode: "properties" });
+  assert.equal(unhydratedModel.rows[0].readingTier, "3_Parked");
+  assert.equal(unhydratedModel.rows[0].prismaStatus, "Excluded");
+  assert.equal(unhydratedModel.rows[0].stance, "Methodological");
+});
+
+test("Battery 07 Step 03 regressions: strict [Coded] filter, page-label guard (no p. d), .md/.csv field parity, staggered timeline labels, and 8-paper Drift eras", () => {
+  // 1. B7-S2-F02: rowFilter === "coded" filters strictly to r.totalCoded > 0 even when uncoded sources carry a citekey
+  const mixedRows = [
+    {
+      filePath: "Lit/@coded1.md",
+      title: "Coded One",
+      frontmatter: { citekey: "coded1", tpt_reading_tier: "1_Full_Read", prisma_status: "Included", tct_stance: "Supporting" },
+      slotCounts: { 1: 2 },
+      slotQuotes: {},
+    },
+    {
+      filePath: "Lit/@uncoded_with_key.md",
+      title: "Uncoded Bibliography Stub",
+      frontmatter: { citekey: "uncoded_with_key" },
+      slotCounts: {},
+      slotQuotes: {},
+    },
+  ];
+  const codedModel = Core.buildBasesSynthesisMatrixModel(mixedRows, { columnMode: "slots", rowFilter: "coded" });
+  assert.equal(codedModel.summary.codedSourcesCount, 1);
+  assert.equal(codedModel.rows.length, codedModel.summary.codedSourcesCount, "rowFilter: coded must exclude 0-highlight citekey stubs");
+
+  // 2. Roman-numeral page-label guard: single-letter c/d/l/m, (n.d.), and Ph.D. never misparse as pageLabel "d"
+  assert.equal(Core.normalizeExtractedPageLabel("d"), "");
+  assert.equal(Core.normalizeExtractedPageLabel("c"), "");
+  assert.equal(Core.normalizeExtractedPageLabel("l"), "");
+  assert.equal(Core.normalizeExtractedPageLabel("m"), "");
+  assert.equal(Core.normalizeExtractedPageLabel("n.d."), "");
+  assert.equal(Core.normalizeExtractedPageLabel("68"), "68");
+  assert.equal(Core.normalizeExtractedPageLabel("xiv"), "xiv");
+  assert.equal(Core.normalizeExtractedPageLabel("112-115"), "112-115");
+
+  const ndNote = Core.harvestObsidianMarkdownNote(
+    [
+      "---",
+      "title: Undated Doctoral Monograph",
+      "citekey: smith_nd",
+      "---",
+      "> [!tnt-1] Core Thesis",
+      '> - "Provenance requires institutional memory (Smith, n.d.; Ph.D. dissertation, Section d)."',
+    ].join("\n"),
+    { path: "Lit/@smith_nd.md" }
+  );
+  assert.equal(ndNote.atoms.length, 1);
+  assert.equal(ndNote.atoms[0].locator.pageLabel, "", "n.d. / Ph.D. / Section d must never produce pageLabel 'd'");
+
+  // 3. B7-S1-F08: .md human-readable display labels & .csv reading_tier/prisma_status/stance + clean unknown suppression
+  const propsAll = Core.buildBasesSynthesisMatrixModel(mixedRows, { columnMode: "properties", rowFilter: "all" });
+  const mdOut = Core.formatSynthesisMatrixShareMarkdown(propsAll, { scopeLabel: "Parity Matrix" });
+  assert.ok(mdOut.includes("Full Read"), ".md export renders human-readable Reading Tier label");
+  assert.ok(!mdOut.includes("1_Full_Read"), ".md export must not leak raw enum token 1_Full_Read");
+
+  const demo = Core.buildStarterDemoCorpus();
+  demo.corpus.sources[0].tags = ["#tier/full-read", "#prisma/included", "#stance/supporting"];
+  demo.corpus.sources[1].methodProfile = { paradigm: "theoretical", designClass: "unknown", sampleN: null };
+  const csvOut = Core.exportCorpusMatrixCSV({ corpus: demo.corpus, offlineGraph: demo.offlineGraph });
+  const csvHeader = csvOut.split("\n")[0];
+  assert.ok(csvHeader.includes("reading_tier,prisma_status,stance"), "CSV export includes 2-way matrix classification columns");
+  assert.ok(csvOut.includes("1_Full_Read,Included,Supporting"));
+  assert.ok(!csvOut.includes(",unknown,"), "CSV export suppresses 'unknown' paradigm/design strings");
+
+  // 4. B7-S1-F09 / B7-S2-F07: renderParadigmTimelineSVG staggers same-(lane, year) papers and preserves full Lacroux label
+  const svg = Core.renderParadigmTimelineSVG(demo.corpus, demo.offlineGraph, { theme: "dark" });
+  assert.ok(svg.includes("Lacroux &amp; Martin-Lacroux (2022)"), "Lacroux & Martin-Lacroux (2022) renders untruncated");
+  const circleCys = [...svg.matchAll(/<circle cx="([0-9.]+)" cy="([0-9.]+)" r="7"/g)].map((m) => `${m[1]}:${m[2]}`);
+  assert.equal(new Set(circleCys).size, circleCys.length, "same-year papers in the same cluster lane stagger to distinct (cx, cy) coordinates");
+
+  // 5. B7-S1-F13 / B7-S2-F09: 8-paper Demo Corpus populates >= 2 chronological drift eras out of the box
+  assert.ok(demo.offlineGraph.chronologicalDrift, "offlineGraph exposes chronologicalDrift alias");
+  assert.ok(Array.isArray(demo.offlineGraph.chronologicalDrift.eras));
+  assert.ok(demo.offlineGraph.chronologicalDrift.eras.length >= 2, "8-paper Demo Corpus yields >= 2 chronological eras");
+  assert.ok(demo.offlineGraph.chronologicalDrift.eras[0].sourceCount >= 2);
 });

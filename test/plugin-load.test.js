@@ -50,7 +50,7 @@ class El {
     const noop = () => {};
     return {
       setTransform: noop, fillRect: noop, save: noop, restore: noop, beginPath: noop,
-      arc: noop, fill: noop, stroke: noop, setLineDash: noop, fillText: noop, moveTo: noop,
+      arc: noop, fill: noop, stroke: noop, setLineDash: noop, fillText: noop, moveTo: noop, lineTo: noop,
       quadraticCurveTo: noop, rect: noop, roundRect: noop,
       createRadialGradient: () => ({ addColorStop: noop }),
       createLinearGradient: () => ({ addColorStop: noop }),

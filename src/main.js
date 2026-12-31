@@ -170,6 +170,7 @@ function appendSafeTctLogoSvg(host, svgMarkup) {
     const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
     const svgRoot = parsed && parsed.documentElement;
     if (svgRoot && svgRoot.nodeName.toLowerCase() === "svg" && doc) {
+      if (typeof svgRoot.removeAttribute === "function") svgRoot.removeAttribute("aria-label");
       host.appendChild(doc.importNode(svgRoot, true));
     }
   } catch {
@@ -242,6 +243,8 @@ function appendTctAporiaAtelierMark(parent, label = "Taxonomy Constellation", { 
   return mark;
 }
 
+let _tctBentoGradSeq = 0;
+
 /**
  * Pure-vector 76x46 "logo" bento for Taxonomy Constellation: an indigo star-graph
  * hub beaming into a corpus cluster card and a Swanson A-B-C bridge bar.
@@ -256,7 +259,7 @@ function renderConstellationLogoBentoSVG(theme = "dark") {
   const sky = isLight ? "#0284c7" : "#38bdf8";
   const ok = isLight ? "#059669" : "#34d399";
   const warn = isLight ? "#d97706" : "#fbbf24";
-  const gradId = `tct-logo-hub-${theme}`;
+  const gradId = `tct-logo-hub-${theme}-${++_tctBentoGradSeq}`;
   const hubTop = isLight ? "#6366f1" : "#818cf8";
   const hubBottom = isLight ? "#3730a3" : "#4338ca";
 
@@ -290,6 +293,41 @@ function renderConstellationLogoBentoSVG(theme = "dark") {
     `<circle cx="47.5" cy="34.5" r="2.6" fill="${acc}"/>`,
     `<circle cx="55.5" cy="34.5" r="2.9" fill="${warn}"/>`,
     `<circle cx="63.5" cy="34.5" r="2.6" fill="${ok}"/>`,
+    `</svg>`,
+  ].join("");
+}
+
+/**
+ * Pure-vector 76x46 "logo" bento for Synthesis Matrix (1:1 parity with Zotero Desktop):
+ * violet 3x2 matrix grid with chromatic dots + semicircular readiness gauge + 5-slot spectrum.
+ */
+function renderSynthesisMatrixLogoBentoSVG(theme = "dark", width = 76, height = 46) {
+  const isLight = theme === "light";
+  const bgFill = isLight ? "#F8FAFC" : "#0B101B";
+  const bgStroke = isLight ? "#CBD5E1" : "#24324A";
+  const cardFill = isLight ? "#FFFFFF" : "#111827";
+  const cardStroke = isLight ? "#CBD5E1" : "#1F2937";
+  const gid = `tct-mat-bento-${isLight ? "light" : "dark"}-${++_tctBentoGradSeq}`;
+  const sw = ["#FFD400", "#5FB236", "#2EA8E5", "#A28AE5", "#E56EEE"]
+    .map((hex, idx) => `<rect x="${(44.5 + idx * 5.0).toFixed(1)}" y="29.5" width="3.8" height="7" rx="1.2" fill="${hex}"/>`)
+    .join("");
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="${width}" height="${height}" role="img" aria-label="Synthesis Matrix">`,
+    `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B5CF6"/><stop offset="1" stop-color="#4C1D95"/></linearGradient></defs>`,
+    `<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="${bgFill}" stroke="${bgStroke}" stroke-width="1.1"/>`,
+    `<rect x="5" y="5" width="31" height="36" rx="7" fill="url(#${gid})"/>`,
+    `<rect x="9.5" y="10" width="22" height="26" rx="3.5" fill="none" stroke="#EDE9FE" stroke-width="1.3"/>`,
+    `<line x1="9.5" y1="18.6" x2="31.5" y2="18.6" stroke="#DDD6FE" stroke-width="1.15"/>`,
+    `<line x1="9.5" y1="27.3" x2="31.5" y2="27.3" stroke="#DDD6FE" stroke-width="1.15"/>`,
+    `<line x1="18" y1="10" x2="18" y2="36" stroke="#DDD6FE" stroke-width="1.15"/>`,
+    `<circle cx="22.2" cy="14.3" r="1.9" fill="#FDE047"/>`,
+    `<circle cx="27.2" cy="23" r="1.9" fill="#34D399"/>`,
+    `<circle cx="22.2" cy="31.6" r="1.9" fill="#F472B6"/>`,
+    `<rect x="41" y="5" width="30" height="16.5" rx="5" fill="${cardFill}" stroke="${cardStroke}" stroke-width="1"/>`,
+    `<path d="M 46 17.5 A 9.5 9.5 0 0 1 66 17.5" fill="none" stroke="${isLight ? "#CBD5E1" : "#334155"}" stroke-width="2.4" stroke-linecap="round"/>`,
+    `<path d="M 46 17.5 A 9.5 9.5 0 0 1 62.5 10.5" fill="none" stroke="#A78BFA" stroke-width="2.4" stroke-linecap="round"/>`,
+    `<rect x="41" y="24.5" width="30" height="16.5" rx="5" fill="${cardFill}" stroke="${cardStroke}" stroke-width="1"/>`,
+    sw,
     `</svg>`,
   ].join("");
 }
@@ -6195,7 +6233,7 @@ const SynthesisMatrixBasesView = BasesViewBase
             stageId: "l3",
             microLabel: "MATRIX",
             selfTarget: "synthesis-matrix",
-            bentoSvg: renderConstellationLogoBentoSVG(uiTheme),
+            bentoSvg: renderSynthesisMatrixLogoBentoSVG(uiTheme),
             title: "Synthesis Matrix",
             theme: uiTheme,
             pathChip: baseFile && baseFile.path ? { path: baseFile.path, icon: "folder" } : null,
@@ -6204,7 +6242,7 @@ const SynthesisMatrixBasesView = BasesViewBase
           if (uhead && uhead.logoHostEl) {
             if (typeof uhead.logoHostEl.empty === "function") uhead.logoHostEl.empty();
             else while (uhead.logoHostEl.firstChild) uhead.logoHostEl.removeChild(uhead.logoHostEl.firstChild);
-            appendSafeTctLogoSvg(uhead.logoHostEl, renderConstellationLogoBentoSVG(uiTheme));
+            appendSafeTctLogoSvg(uhead.logoHostEl, renderSynthesisMatrixLogoBentoSVG(uiTheme));
           }
           const subrow = (uhead && uhead.subrowEl) || topHeaderHost.createDiv({ cls: "tct-bases-uhead-subrow" });
           subrow.addClass("tct-bases-uhead-subrow");
@@ -9620,7 +9658,7 @@ class TaxonomyConstellationPlugin extends Plugin {
             stageId: "l3",
             microLabel: "MATRIX",
             selfTarget: "synthesis-matrix",
-            bentoSvg: renderConstellationLogoBentoSVG(uiTheme),
+            bentoSvg: renderSynthesisMatrixLogoBentoSVG(uiTheme),
             title: "Synthesis Matrix",
             theme: uiTheme,
             pathChip: { path: file.path, icon: "folder" },
@@ -9628,7 +9666,7 @@ class TaxonomyConstellationPlugin extends Plugin {
           });
           if (uhead && uhead.logoHostEl) {
             while (uhead.logoHostEl.firstChild) uhead.logoHostEl.removeChild(uhead.logoHostEl.firstChild);
-            appendSafeTctLogoSvg(uhead.logoHostEl, renderConstellationLogoBentoSVG(uiTheme));
+            appendSafeTctLogoSvg(uhead.logoHostEl, renderSynthesisMatrixLogoBentoSVG(uiTheme));
           }
           const brandRight = uhead && uhead.rightEl;
           if (brandRight) {

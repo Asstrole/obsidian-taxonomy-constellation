@@ -816,4 +816,7 @@ test("obsidian-taxonomy-constellation Wave 2 static hygiene invariants", () => {
   assert.doesNotMatch(mainSrc, /innerHTML|outerHTML|insertAdjacentHTML|activeLeaf|\bfetch\(|\u{1F338}|Taxonomy PDF\s+Triage/u);
   assert.doesNotMatch(cssSrc, /!important/);
   assert.doesNotMatch(mainSrc, /\(\?<[=!]/, "Zero regex lookbehinds in src/main.js");
+  assert.match(mainSrc, /function renderSynthesisMatrixLogoBentoSVG\(/, "Obsidian defines Zotero-parity Synthesis Matrix Bento SVG");
+  assert.match(mainSrc, /bentoSvg:\s*renderSynthesisMatrixLogoBentoSVG\(uiTheme\)/, "Synthesis Matrix mounts Matrix Bento SVG instead of Constellation star-graph Bento");
+  assert.match(mainSrc, /tct-mat-bento-\$\{isLight \? "light" : "dark"\}-\$\{\+\+_tctBentoGradSeq\}/, "Matrix Bento uses unique per-mount linearGradient IDs so background tabs never black-out gradients");
 });

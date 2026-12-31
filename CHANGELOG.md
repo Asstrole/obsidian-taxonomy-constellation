@@ -3,6 +3,10 @@
 All notable changes to **Taxonomy Constellation for Obsidian** (`obsidian-taxonomy-constellation`) are documented here.
 
 
+## [1.12.10] - 2026-12-31
+
+- Unify Synthesis Matrix (.base) header onto the 1:1 Zotero 3x2 Matrix & Readiness Gauge Bento SVG and isolate per-mount <linearGradient id> tokens so inactive background tabs never black out active Bento gradients.
+
 ## [1.12.9] - 2026-12-31
 
 - 5-Lens Obsidian Bases Synthesis Matrix overhaul (2-way #tier/#prisma/#stance tag parity, Readiness SVG gauge, .md/.csv export, Dual-Open Passage Inspector), Constellation Avionics pass (14-candidate collision-free node labels, staggered Timeline Lightbox, 3-era Drift, persistent single-row drawer tabs, Dual-Open quote cards), and atomic Atelier Cart persistence.

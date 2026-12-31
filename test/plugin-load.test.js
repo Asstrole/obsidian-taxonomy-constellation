@@ -70,6 +70,7 @@ global.window = {
 global.activeDocument = {
   body: new El("body", { cls: "theme-dark" }),
   defaultView: global.window,
+  createElement: (tag) => new El(tag),
   createElementNS: (_ns, tag) => new El(tag),
 };
 
@@ -113,8 +114,15 @@ function buildMockObsidian() {
   }
   class PluginSettingTab { constructor(app, p) { this.app = app; this.containerEl = new El("div"); } }
   class Setting {
-    setName() { return this; }
-    setDesc() { return this; }
+    constructor(containerEl) {
+      this.settingEl = containerEl && typeof containerEl.createDiv === "function" ? containerEl.createDiv({ cls: "setting-item" }) : new El("div");
+      this.settingEl.dataset = {};
+      this.nameEl = this.settingEl.createDiv({ cls: "setting-item-name" });
+      this.descEl = this.settingEl.createDiv({ cls: "setting-item-description" });
+      this.controlEl = this.settingEl.createDiv({ cls: "setting-item-control" });
+    }
+    setName(t) { this.nameEl.textContent = String(t || ""); return this; }
+    setDesc(t) { this.descEl.textContent = String(t || ""); return this; }
     addToggle(f) { f({ setValue() { return this; }, onChange() { return this; } }); return this; }
     addDropdown(f) { f({ addOption() { return this; }, setValue() { return this; }, onChange() { return this; } }); return this; }
     addText(f) { f({ setValue() { return this; }, onChange() { return this; } }); return this; }

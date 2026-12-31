@@ -3,6 +3,10 @@
 All notable changes to **Taxonomy Constellation for Obsidian** (`obsidian-taxonomy-constellation`) are documented here.
 
 
+## [1.12.11] - 2027-01-01
+
+- Avionics Precision Instrument de-pilling across Constellation Graph & 5-Lens Synthesis Matrix, 100% Wayland zero-<select> custom Avionics popovers, wrapped modal footers, and 41-module in-suite Component Picker parity.
+
 ## [1.12.10] - 2026-12-31
 
 - Unify Synthesis Matrix (.base) header onto the 1:1 Zotero 3x2 Matrix & Readiness Gauge Bento SVG and isolate per-mount <linearGradient id> tokens so inactive background tabs never black out active Bento gradients.

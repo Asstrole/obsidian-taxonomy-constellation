@@ -721,6 +721,7 @@ function renderTctModalHeader(modal, titleText, emblemLabel, opts = {}) {
     stageId: "l3",
     bentoSvg: renderConstellationLogoBentoSVG(getTctUiTheme()),
     title: titleText,
+    subtitle: opts.subtitle || "",
     titleTag: "h3",
   });
   const cluster = uhead.rightEl;
@@ -751,9 +752,12 @@ function renderTctModalHeader(modal, titleText, emblemLabel, opts = {}) {
     } else {
       helpBtn.textContent = "?";
     }
+    const guideId = opts.guideId || "taxonomy-constellation";
     const defaultTab =
       opts.helpTab ||
-      (/Export|Mural|Base/i.test(String(titleText || ""))
+      (opts.guideId
+        ? undefined
+        : /Export|Mural|Base/i.test(String(titleText || ""))
         ? "exports"
         : /Snowball|Reviewer|Tag/i.test(String(titleText || ""))
         ? "snowball"
@@ -763,8 +767,8 @@ function renderTctModalHeader(modal, titleText, emblemLabel, opts = {}) {
         ? "tracks"
         : "nodes");
     helpBtn.addEventListener("click", () => {
-      PipelineGuideUI.openStudioGuideModal(modal.app, "taxonomy-constellation", {
-        initialTab: defaultTab,
+      PipelineGuideUI.openStudioGuideModal(modal.app, guideId, {
+        ...(defaultTab ? { initialTab: defaultTab } : {}),
         sourceEl: helpBtn,
       });
     });
@@ -870,12 +874,13 @@ class ScopePickerModal extends Modal {
     addInGrid("☑️", "Multi-Select Notes...", "Cherry-pick specific papers or synthesis notes to cross-analyze.", () => this.onSelectScope({ kind: "multi-select" }));
     addInGrid("📋", "From Batch Triage Report (_Triage_Reports/)", "Load sources and reloadable Methodology Pack from a saved Triage Report.", () => this.onSelectScope({ kind: "triage-report" }));
     const zdActive = Boolean(this.plugin.getZoteroDeskApi && this.plugin.getZoteroDeskApi());
+    const liveZotHostPort = resolveZoteroLocalApiBase(this.app).replace(/^https?:\/\//i, "");
     addInGrid(
       "📚",
-      zdActive ? "Zotero Collection (Zotero Desk + Groups)" : "Zotero Collection (Local API localhost:23119)",
+      zdActive ? "Zotero Collection (Zotero Desk + Groups)" : `Zotero Collection (Local API ${liveZotHostPort})`,
       zdActive
         ? "Harvest PDF highlights and child notes across Personal & Group Libraries via Zotero Desk (instant, offline-ready)."
-        : "Harvest PDF highlights and child notes directly from a running Zotero 7 collection.",
+        : `Harvest PDF highlights and child notes directly from a running Zotero 7–11 collection (${liveZotHostPort}).`,
       () => this.onSelectScope({ kind: "zotero-collection" })
     );
     addInGrid("🌍", "Whole Vault Coded Corpus", "Scan all Markdown notes carrying [!tnt-1..9] callouts or Zing/manual highlights.", () => this.onSelectScope({ kind: "whole-vault" }));
@@ -938,7 +943,7 @@ class ConstellationDisciplinePresetModal extends Modal {
         if (this.onComplete) this.onComplete();
         this.close();
       };
-      acts.createEl("button", { cls: "tct-btn tct-btn-sm is-primary", text: "Import Full Pack" }).addEventListener("click", () => runImport("both"));
+      acts.createEl("button", { cls: "tct-btn tct-btn-sm is-stage-outline", text: "Import Full Pack" }).addEventListener("click", () => runImport("both"));
       acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "Objectives Only" }).addEventListener("click", () => runImport("objectives"));
       acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "Taxonomy Only" }).addEventListener("click", () => runImport("palette"));
     }
@@ -962,7 +967,7 @@ class IndividualNotePickerModal extends Modal {
     contentEl.empty();
     this.modalEl?.addClass("tct-modal");
     const parsed = this.parsed;
-    renderTctModalHeader(this, `Individual Notes — ${parsed.displayAuthorYear}`, "Individual Notes");
+    renderTctModalHeader(this, "Individual Notes", "Individual Notes", { subtitle: parsed.displayAuthorYear });
     contentEl.createEl("p", {
       cls: "setting-item-description",
       text: `${parsed.title} · Multi-note ZotFlow file (${parsed.childNotes.length} child note${parsed.childNotes.length === 1 ? "" : "s"}, ${parsed.annotations.length} PDF annotation${parsed.annotations.length === 1 ? "" : "s"}). Pick any item to open as a clean standalone .md note (original ZotFlow file stays untouched).`,
@@ -1115,50 +1120,64 @@ class ExportConstellationModal extends Modal {
     let chosenTheme = this.plugin.settings.muralTheme || "auto";
     const themeRow = contentEl.createDiv({ cls: "tct-export-theme-row" });
     themeRow.createEl("strong", { text: "Panoramic Mural Theme:" });
-    const themeSel = themeRow.createEl("select", { cls: "dropdown" });
-    for (const [val, lbl] of this.plugin.getMuralThemeOptions({ currentTheme: chosenTheme })) {
-      const opt = themeSel.createEl("option", { text: lbl });
-      opt.value = val;
-      if (val === chosenTheme) opt.selected = true;
-    }
-    themeSel.value = chosenTheme;
-    themeSel.addEventListener("change", async () => {
-      chosenTheme = themeSel.value || "auto";
-      this.plugin.settings.muralTheme = chosenTheme;
-      await this.plugin.saveSettings();
+    PipelineGuideUI.createAvionicsSelect(themeRow, {
+      app: this.app,
+      heading: "Panoramic Mural Theme",
+      ariaLabel: "Panoramic Mural Theme",
+      options: this.plugin.getMuralThemeOptions({ currentTheme: chosenTheme }).map(([val, lbl]) => ({
+        value: val,
+        label: lbl,
+      })),
+      value: chosenTheme,
+      onChange: async (val) => {
+        chosenTheme = val || "auto";
+        this.plugin.settings.muralTheme = chosenTheme;
+        await this.plugin.saveSettings();
+      },
     });
 
     const list = contentEl.createDiv({ cls: "tct-picker-list" });
-    const stageExportResult = async (res) => {
+    const collectExportPaths = (res) => {
       const paths = [];
-      if (typeof res === "string" && res) paths.push(res);
+      if (typeof res === "string" && res) paths.push(normalizePath(res));
       else if (res && typeof res === "object") {
-        if (res.csvPath) paths.push(res.csvPath);
-        if (res.basePath) paths.push(res.basePath);
+        if (res.csvPath) paths.push(normalizePath(res.csvPath));
+        if (res.basePath) paths.push(normalizePath(res.basePath));
       }
-      if (paths.length) {
-        await this.plugin.stagePathsInShareKit(paths, { openDrawer: true });
-      }
+      return paths;
     };
-    const addExp = (title, desc, fn, { shareable = false } = {}) => {
+    const addExp = (title, desc, fn, { shareable = false, matchFile = null } = {}) => {
       const row = list.createDiv({ cls: "tct-clickable-row tct-export-row" });
       const copy = row.createDiv({ cls: "tct-export-row-copy" });
       copy.createEl("strong", { text: title });
       copy.createSpan({ cls: "setting-item-description", text: desc });
       if (shareable) {
+        let stagedPaths = [];
         const acts = row.createDiv({ cls: "tct-export-row-actions" });
         const skBtn = acts.createEl("button", {
           type: "button",
           cls: "tct-btn tct-btn-sm tct-share-kit-btn",
-          text: "🎁 + Share Kit",
         });
-        setObsTip(skBtn, "Export file to vault and stage directly into the Colleague Share Kit Cart");
-        skBtn.addEventListener("click", async (ev) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-          this.close();
-          const saved = await fn();
-          await stageExportResult(saved);
+        PipelineGuideUI.bindObsidianShareKitToggle(skBtn, this.app, {
+          matchItem: (it) => {
+            if (!it) return false;
+            const rel = String(it.relPath || it.id || "");
+            const fnName = String(it.fileName || "");
+            if (stagedPaths.length && stagedPaths.some((sp) => rel === sp || fnName === sp.split("/").pop())) {
+              return true;
+            }
+            return typeof matchFile === "function" ? Boolean(matchFile(rel, fnName)) : false;
+          },
+          sourcePluginId: "taxonomy-constellation",
+          sourcePluginName: "Taxonomy Constellation",
+          stageId: "l3",
+          tipIdle: "Export file to vault and stage into Colleague Share Kit",
+          tipLoaded: "Staged in Colleague Share Kit — click again to remove",
+          buildAssets: async () => {
+            const saved = await fn();
+            stagedPaths = collectExportPaths(saved);
+            return stagedPaths;
+          },
         });
       }
       row.addEventListener("click", async () => {
@@ -1171,31 +1190,31 @@ class ExportConstellationModal extends Modal {
       "🎨 Panoramic Corpus Synthesis Mural (.excalidraw.md)",
       "5-Zone editable Excalidraw canvas with cluster neighborhoods, curved tension/bridge arrows, Gap River, and manual-edit hash guard.",
       () => this.plugin.exportPanoramicMural(this.state, "excalidraw", chosenTheme),
-      { shareable: true }
+      { shareable: true, matchFile: (_r, fn) => fn.endsWith(".excalidraw.md") && /Mural|Constellation/i.test(fn) }
     );
     addExp(
       "📐 Panoramic Mural — Pure Vector (.svg)",
       "Crisp standalone vector SVG with true-color circular dots and clickable zotero:// & obsidian:// quote links.",
       () => this.plugin.exportPanoramicMural(this.state, "svg", chosenTheme),
-      { shareable: true }
+      { shareable: true, matchFile: (_r, fn) => fn.endsWith(".svg") && !/Timeline/i.test(fn) && /Mural|Constellation/i.test(fn) }
     );
     addExp(
       "📄 Panoramic Mural — Shareable Vector (.pdf)",
       "Pure-JS PDF 1.4 poster with embedded clickable /URI link hotspots — zero browser print artifacts.",
       () => this.plugin.exportPanoramicMural(this.state, "pdf", chosenTheme),
-      { shareable: true }
+      { shareable: true, matchFile: (_r, fn) => fn.endsWith(".pdf") && /Mural|Constellation/i.test(fn) }
     );
     addExp(
       "📝 Convergence & Contradiction Synthesis Report (.md)",
       "Structured Markdown synthesis report with true-color dots, Slot 6 methodological clashes, Gap ledger, Swanson bridges, and Reviewer #2 scorecard.",
       () => this.plugin.exportSynthesisReportMarkdown(this.state),
-      { shareable: true }
+      { shareable: true, matchFile: (_r, fn) => fn.endsWith(".md") && !fn.endsWith(".excalidraw.md") && /Synthesis|Report/i.test(fn) }
     );
     addExp(
       "🗂️ Living Obsidian .base + UTF-8 BOM .csv Evidence Matrix",
       "Generates a 3-view Obsidian Bases file plus an Excel/R/Python-ready CSV matrix across all sources and active objective lenses.",
       () => this.plugin.exportMatrixAndBase(this.state),
-      { shareable: true }
+      { shareable: true, matchFile: (_r, fn) => fn.endsWith(".base") || (fn.endsWith(".csv") && /Matrix|Constellation/i.test(fn)) }
     );
     addExp(
       "💾 Hydrate .base Properties (tct_* Frontmatter)",
@@ -1206,13 +1225,13 @@ class ExportConstellationModal extends Modal {
       "🌐 Standalone Interactive Advisor Brief (.html)",
       "Self-contained zero-CDN single HTML file for advisors or co-authors with interactive slot/track filters, embedded SVG graph, and print stylesheet.",
       () => this.plugin.exportStandaloneAdvisorBrief(this.state),
-      { shareable: true }
+      { shareable: true, matchFile: (_r, fn) => fn.endsWith(".html") && /Brief|Constellation/i.test(fn) }
     );
     addExp(
       "📅 Paradigm-Shift Timeline (.svg)",
       "Horizontal cluster swimlanes over publication years with Gap→Finding & Swanson A-B-C arcs and Layer 4 integrity rings.",
       () => this.plugin.exportParadigmTimelineSvg(this.state),
-      { shareable: true }
+      { shareable: true, matchFile: (_r, fn) => fn.endsWith(".svg") && /Timeline/i.test(fn) }
     );
   }
 }
@@ -1267,7 +1286,10 @@ class SnowballModal extends Modal {
     const seeds = Core.extractSeedWorksForSnowball(corpus);
     const withDoi = seeds.filter((s) => Boolean(s.doi)).length;
 
-    const snowHeadRow = renderTctModalHeader(this, "Open Citation Snowballing & Missing Pillars", "Citation Snowballing");
+    const snowHeadRow = renderTctModalHeader(this, "Citation Snowballing", "Citation Snowballing", {
+      subtitle: "OpenAlex forward/backward discovery & PRISMA TARCiS log",
+      helpTab: "snowball",
+    });
     void snowHeadRow;
     contentEl.createEl("p", {
       cls: "setting-item-description",
@@ -1311,19 +1333,33 @@ class SnowballModal extends Modal {
 
     const sr = this.view.state.snowballResult;
     if (sr && Array.isArray(sr.candidates) && sr.candidates.length) {
-      const ghostBtn = actRow.createEl("button", {
-        type: "button",
-        cls: `tct-btn${this.view.state.showSnowballGhosts ? " is-active" : ""}`,
-        text: this.view.state.showSnowballGhosts ? "👻 Hide Ghost Nodes" : "👻 Show Ghost Nodes on Canvas",
-      });
-      ghostBtn.addEventListener("click", () => {
-        this.view.state.showSnowballGhosts = !this.view.state.showSnowballGhosts;
-        this.view.drawCanvas();
-        this.render();
+      PipelineGuideUI.createAvionicsRockerSwitch(actRow, {
+        label: "Ghost Nodes",
+        value: Boolean(this.view.state.showSnowballGhosts),
+        tip: "Toggle candidate Missing Pillar ghost nodes on the Constellation canvas",
+        onChange: (isOn) => {
+          this.view.state.showSnowballGhosts = isOn;
+          this.view.drawCanvas();
+          this.render();
+        },
       });
 
       const logBtn = actRow.createEl("button", { type: "button", cls: "tct-btn", text: "💾 Save PRISMA TARCiS Log (.md)" });
       logBtn.addEventListener("click", () => this.plugin.savePrismaTarcisLog(sr, corpus?.scopeLabel || "Constellation"));
+
+      const skLogBtn = actRow.createEl("button", { type: "button", cls: "tct-btn tct-share-kit-btn" });
+      PipelineGuideUI.bindObsidianShareKitToggle(skLogBtn, this.app, {
+        matchItem: (it) => Boolean(it && String(it.fileName || "").startsWith("PRISMA_TARCiS_Snowball_")),
+        sourcePluginId: "taxonomy-constellation",
+        sourcePluginName: "Taxonomy Constellation",
+        stageId: "l3",
+        tipIdle: "Save PRISMA 2020 + TARCiS Snowball Log and stage into Colleague Share Kit",
+        tipLoaded: "PRISMA TARCiS Log staged in Share Kit — click again to remove",
+        buildAssets: async () => {
+          const savedPath = await this.plugin.savePrismaTarcisLog(sr, corpus?.scopeLabel || "Constellation");
+          return savedPath ? [savedPath] : [];
+        },
+      });
     }
 
     if (this.statusMsg) {
@@ -1335,10 +1371,10 @@ class SnowballModal extends Modal {
       for (const c of sr.candidates.slice(0, 15)) {
         const card = list.createDiv({ cls: "tct-snowball-card" });
         const top = card.createDiv({ cls: "tct-quote-meta" });
-        top.createSpan({ cls: "tct-snowball-score", text: `Score ${c.pillarScore}` });
-        top.createSpan({ cls: "tct-snowball-dir", text: c.direction === "both" ? "⇄ Both" : c.direction === "forward" ? "→ Forward" : "← Backward" });
-        top.createSpan({ cls: "tct-pill", text: `Cited ${c.citedByCount}×` });
-        top.createSpan({ cls: "tct-pill", text: `${c.seedLinksCount} seed(s)` });
+        top.createSpan({ cls: "aa-lcd-readout tct-snowball-score", text: `Score ${c.pillarScore}` });
+        top.createSpan({ cls: "aa-lcd-readout tct-snowball-dir", text: c.direction === "both" ? "⇄ Both" : c.direction === "forward" ? "→ Forward" : "← Backward" });
+        top.createSpan({ cls: "aa-lcd-readout tct-snowball-lcd", text: `Cited ${c.citedByCount}×` });
+        top.createSpan({ cls: "aa-lcd-readout tct-snowball-lcd", text: `${c.seedLinksCount} seed(s)` });
         card.createEl("strong", { text: c.title });
         const meta = card.createDiv({ cls: "setting-item-description", text: `${c.authors} · ${c.year || "n.d."}${c.doi ? ` · ${c.doi}` : ""}` });
         if (c.oaPdfUrl && /^https?:\/\//i.test(String(c.oaPdfUrl).trim())) {
@@ -1369,7 +1405,10 @@ class ConfirmLLMSynthesisModal extends Modal {
     const { contentEl } = this;
     contentEl.empty();
     this.modalEl?.addClass("tct-modal");
-    renderTctModalHeader(this, `Confirm Optional AI Synthesis (${this.info.trackLabel})`, "AI Synthesis");
+    renderTctModalHeader(this, "Confirm Optional AI Synthesis", "AI Synthesis", {
+      subtitle: this.info.trackLabel,
+      helpTab: "tracks",
+    });
     const box = contentEl.createDiv({ cls: "tct-card" });
     box.createEl("p", {
       text: `You are about to send ${this.info.atomCount} verified verbatim epistemic atoms (~${this.info.charCount.toLocaleString()} chars) to ${this.info.providerLabel} (${this.info.endpoint}).`,
@@ -1831,32 +1870,7 @@ class NestedTagTreeModal extends Modal {
   render() {
     const { contentEl } = this;
     contentEl.empty();
-    const headRow = renderTctModalHeader(this, "Nested Tag Tree Explorer", "Nested Tag Tree");
-
-    // Insert Purple ? Guide button directly beside the Aporia Atelier emblem in the header
-    const guideBtn = headRow.createEl("button", {
-      type: "button",
-      cls: `aa-guide-icon-btn${this.showHelp ? " is-active" : ""}`,
-      attr: { "aria-label": this.showHelp ? "Hide Nested Tag Tree Visual Guide" : "Show Nested Tag Tree Visual Guide & Workflow Tips" },
-    });
-    if (PipelineGuideUI && typeof PipelineGuideUI.mountGuideQuestionIcon === "function") {
-      PipelineGuideUI.mountGuideQuestionIcon(guideBtn, 14);
-    } else {
-      guideBtn.textContent = "?";
-    }
-    setObsTip(guideBtn, "Open Nested Tag Tree Explorer — 4-Tab Visual Guide");
-    guideBtn.addEventListener("click", () => {
-      if (PipelineGuideUI && typeof PipelineGuideUI.openStudioGuideModal === "function") {
-        PipelineGuideUI.openStudioGuideModal(this.app, "nested-tag-tree", {
-          sourceEl: guideBtn,
-        });
-        return;
-      }
-      this.showHelp = !this.showHelp;
-      this.render();
-    });
-    const aaMark = headRow.querySelector(".tct-aa-mark");
-    if (aaMark && aaMark.parentElement) aaMark.parentElement.insertBefore(guideBtn, aaMark);
+    renderTctModalHeader(this, "Nested Tag Tree Explorer", "Nested Tag Tree", { guideId: "nested-tag-tree" });
 
     // Compact plain-language purpose strip
     const intro = contentEl.createDiv({ cls: "tct-tt-intro" });
@@ -1905,14 +1919,24 @@ class NestedTagTreeModal extends Modal {
     });
 
     const scopeSeg = hierItems.createDiv({ cls: "tct-segmented tct-tt-seg" });
-    const btnAll = scopeSeg.createEl("button", { type: "button", cls: `tct-seg-btn${!this.nestedOnly ? " is-active" : ""}`, text: `All (${this.tree.length})` });
+    const btnAll = scopeSeg.createEl("button", {
+      type: "button",
+      cls: `tct-seg-btn${!this.nestedOnly ? " is-active" : ""}`,
+      text: `All (${this.tree.length})`,
+      attr: { "aria-pressed": !this.nestedOnly ? "true" : "false" },
+    });
     setObsTip(btnAll, "Show all root tags (both nested hierarchies and flat tags)");
     btnAll.addEventListener("click", () => {
       this.nestedOnly = false;
       this.render();
     });
     const nestedRoots = this.tree.filter((n) => n.hasChildren).length;
-    const btnNested = scopeSeg.createEl("button", { type: "button", cls: `tct-seg-btn${this.nestedOnly ? " is-active" : ""}`, text: `Nested (${nestedRoots})` });
+    const btnNested = scopeSeg.createEl("button", {
+      type: "button",
+      cls: `tct-seg-btn${this.nestedOnly ? " is-active" : ""}`,
+      text: `Nested (${nestedRoots})`,
+      attr: { "aria-pressed": this.nestedOnly ? "true" : "false" },
+    });
     setObsTip(btnNested, "Show only hierarchical parent/child branches (/ or ::)");
     btnNested.addEventListener("click", () => {
       this.nestedOnly = true;
@@ -1921,8 +1945,9 @@ class NestedTagTreeModal extends Modal {
 
     const modeBtn = hierItems.createEl("button", {
       type: "button",
-      cls: `tct-btn tct-btn-sm${this.mode === "AND" ? " is-active" : ""}`,
+      cls: `tct-btn tct-btn-sm tct-latched-key${this.mode === "AND" ? " is-active" : ""}`,
       text: this.mode === "OR" ? "ANY (OR)" : "ALL (AND)",
+      attr: { "aria-pressed": this.mode === "AND" ? "true" : "false" },
     });
     setObsTip(modeBtn, "Toggle ANY (OR: items matching any selected tag branch) vs ALL (AND: items matching every selected tag branch)");
     modeBtn.addEventListener("click", () => {
@@ -1964,6 +1989,29 @@ class NestedTagTreeModal extends Modal {
       } else {
         new Notice(msg);
       }
+    });
+
+    const skOutlineBtn = hierItems.createEl("button", {
+      type: "button",
+      cls: "tct-btn tct-btn-sm tct-share-kit-btn",
+    });
+    PipelineGuideUI.bindObsidianShareKitToggle(skOutlineBtn, this.app, {
+      itemKey: "virtual:Tag_Hierarchy_Outline.md",
+      fileName: "Tag_Hierarchy_Outline.md",
+      sourcePluginId: "taxonomy-constellation",
+      sourcePluginName: "Taxonomy Constellation",
+      stageId: "l3",
+      tipIdle: "Stage visible Tag Hierarchy Outline (.md) into Colleague Share Kit",
+      tipLoaded: "Tag Hierarchy Outline staged in Share Kit — click again to remove",
+      buildAssets: () => [
+        {
+          id: "virtual:Tag_Hierarchy_Outline.md",
+          fileName: "Tag_Hierarchy_Outline.md",
+          title: "Tag Hierarchy Outline",
+          content: this.buildMarkdownOutline(),
+          stageId: "l3",
+        },
+      ],
     });
 
     if (this.selectedIds.size > 0) {
@@ -2064,10 +2112,12 @@ class NestedTagTreeModal extends Modal {
       { id: "general_note", label: `General Notes (${counts.general_note})`, tip: "Show empirical transcripts, memos, and general vault Markdown notes" },
     ];
     for (const d of defs) {
+      const isSelectedType = this.typeFilter === d.id;
       const b = itemsWrap.createEl("button", {
         type: "button",
-        cls: `tct-btn tct-btn-sm tct-tt-type-filter-btn is-tf-${d.id}${this.typeFilter === d.id ? " is-active" : ""}`,
+        cls: `tct-btn tct-btn-sm tct-tt-type-filter-btn is-tf-${d.id}${isSelectedType ? " is-active" : ""}`,
         text: d.label,
+        attr: { "aria-pressed": isSelectedType ? "true" : "false" },
       });
       setObsTip(b, d.tip);
       b.addEventListener("click", () => {
@@ -2341,7 +2391,7 @@ class NestedTagTreeModal extends Modal {
 
       const acts = card.createDiv({ cls: "tct-card-actions tct-tt-card-acts" });
       if (this.view && it.sourceId) {
-        const focBtn = acts.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm is-primary", text: "Focus Node" });
+        const focBtn = acts.createEl("button", { type: "button", cls: "tct-btn tct-btn-sm is-stage-outline", text: "Focus Node" });
         setObsTip(focBtn, "Center and highlight this paper inside the active Constellation graph");
         focBtn.addEventListener("click", () => {
           this.close();
@@ -5348,7 +5398,7 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
     const top = strip.createDiv({ cls: "tct-suite-top" });
     const pills = top.createDiv({ cls: "tct-suite-pills" });
     for (const comp of status.companions) {
-      const pill = pills.createSpan({ cls: `tct-pill${comp.active ? " is-good" : ""}` });
+      const pill = pills.createSpan({ cls: `aa-lcd-readout tct-suite-lcd${comp.active ? " is-good" : ""}` });
       appendSwatchDot(pill, comp.active ? "#5FB236" : "#7E8386");
       pill.createSpan({ text: `${comp.label}${comp.version ? ` v${comp.version}` : ""}` });
       setObsTip(pill, comp.tooltip);
@@ -5394,14 +5444,6 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
       await this.plugin.launchLivePlayground();
     });
 
-    const howBtn = acts.createEl("button", { cls: "tct-btn tct-btn-sm", text: "? How to Read" });
-    howBtn.addEventListener("click", () => {
-      openTctModal(new HowToReadConstellationModal(this.app, this.plugin, async () => {
-        const view = await this.plugin.activateView(howBtn);
-        if (view) view.loadCorpusBundle(Object.assign({ isDemo: true }, Core.buildStarterDemoCorpus()), { notice: true });
-      }), howBtn);
-    });
-
     const tagSet = (setting, id) => {
       if (setting && setting.settingEl && id) setting.settingEl.dataset.settingId = id;
       return setting;
@@ -5418,10 +5460,11 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
         })
       );
 
-    tagSet(new Setting(containerEl), "provider")
-      .setName("Optional AI Provider (Track A / Track B / Reviewer #2)")
-      .setDesc("All local graph discovery runs 100% offline. Select a provider only if using optional AI synthesis.")
-      .addDropdown((d) =>
+    PipelineGuideUI.replaceSettingDropdownWithAvionicsSelect(
+      tagSet(new Setting(containerEl), "provider")
+        .setName("Optional AI Provider (Track A / Track B / Reviewer #2)")
+        .setDesc("All local graph discovery runs 100% offline. Select a provider only if using optional AI synthesis."),
+      (d) =>
         d
           .addOption("gemini", "Google Gemini (BYOK)")
           .addOption("anthropic", "Anthropic Claude (BYOK)")
@@ -5430,8 +5473,9 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
           .onChange(async (v) => {
             this.plugin.settings.provider = v;
             await this.plugin.saveSettings();
-          })
-      );
+          }),
+      { app: this.app }
+    );
 
     tagSet(new Setting(containerEl), "openaiBaseURL")
       .setName("OpenAI-Compatible / Local Ollama Base URL")
@@ -5505,7 +5549,7 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Enable Zotero 7 Local API (http://localhost:23119)")
+      .setName(`Enable Zotero 7–11 Local API (${resolveZoteroLocalApiBase(this.app)})`)
       .setDesc("Allows harvesting Zotero Collections directly when Zotero Desktop 7+ is running locally.")
       .addToggle((t) =>
         t.setValue(this.plugin.settings.enableZoteroLocalApi).onChange(async (v) => {
@@ -5514,10 +5558,11 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
         })
       );
 
-    new Setting(containerEl)
-      .setName("Multi-note Literature Open Mode")
-      .setDesc("When clicking Open Note on a monolithic ZotFlow file containing multiple concatenated child notes/annotations, automatically extract & open a clean individual .md file instead of the full multi-note dump (original ZotFlow file stays untouched; extracted files are skipped on re-scan so zero double-counting occurs).")
-      .addDropdown((d) =>
+    PipelineGuideUI.replaceSettingDropdownWithAvionicsSelect(
+      new Setting(containerEl)
+        .setName("Multi-note Literature Open Mode")
+        .setDesc("When clicking Open Note on a monolithic ZotFlow file containing multiple concatenated child notes/annotations, automatically extract & open a clean individual .md file instead of the full multi-note dump (original ZotFlow file stays untouched; extracted files are skipped on re-scan so zero double-counting occurs)."),
+      (d) =>
         d
           .addOption("individual", "Individual Extracted .md Note (Recommended)")
           .addOption("full", "Always Open Full Source Note")
@@ -5525,8 +5570,9 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
           .onChange(async (v) => {
             this.plugin.settings.noteOpenMode = v === "full" ? "full" : "individual";
             await this.plugin.saveSettings();
-          })
-      );
+          }),
+      { app: this.app }
+    );
 
     new Setting(containerEl)
       .setName("Individual Extracted Notes Folder")
@@ -5548,14 +5594,15 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
         })
       );
 
-    tagSet(new Setting(containerEl), "muralTheme")
-      .setName("Panoramic Mural theme")
-      .setDesc(
-        this.plugin.isAtelierUnlocked()
-          ? "Includes 4 unlocked Atelier Collector Mural themes (1890s Cyanotype, Illuminated Parchment, Swiss Bauhaus, Obsidian Synthwave)."
-          : "Choose Auto, Dark, or Light (press Alt+Shift+E or rapid-click ✨ 5× to unlock 4 collector Atelier Mural themes)."
-      )
-      .addDropdown((d) => {
+    PipelineGuideUI.replaceSettingDropdownWithAvionicsSelect(
+      tagSet(new Setting(containerEl), "muralTheme")
+        .setName("Panoramic Mural theme")
+        .setDesc(
+          this.plugin.isAtelierUnlocked()
+            ? "Includes 4 unlocked Atelier Collector Mural themes (1890s Cyanotype, Illuminated Parchment, Swiss Bauhaus, Obsidian Synthwave)."
+            : "Choose Auto, Dark, or Light (press Alt+Shift+E or rapid-click ✨ 5× to unlock 4 collector Atelier Mural themes)."
+        ),
+      (d) => {
         for (const [val, lbl] of this.plugin.getMuralThemeOptions({ currentTheme: this.plugin.settings.muralTheme })) {
           d.addOption(val, lbl);
         }
@@ -5563,7 +5610,9 @@ class TaxonomyConstellationSettingTab extends PluginSettingTab {
           this.plugin.settings.muralTheme = v;
           await this.plugin.saveSettings();
         });
-      });
+      },
+      { app: this.app }
+    );
 
     if (this.plugin.isAtelierUnlocked()) {
       new Setting(containerEl)
@@ -9548,6 +9597,7 @@ class TaxonomyConstellationPlugin extends Plugin {
     if (existing instanceof TFile) await this.app.vault.modify(existing, md);
     else await this.app.vault.create(targetPath, md);
     new Notice(`Saved PRISMA 2020 + TARCiS log: ${targetPath}`);
+    return targetPath;
   }
 
   async maybeUpgradeLegacyBaseFile(baseFile) {
@@ -10083,11 +10133,24 @@ class TaxonomyConstellationPlugin extends Plugin {
       plugins["zotflow"] ||
       null;
     const ntPlugin = plugins["taxonomy-notetaker"] || null;
+    const qsPlugin = plugins["qualitative-studio"] || null;
     const tptPlugin = plugins["taxonomy-pdf-triage"] || null;
     const reg = this.getSuiteRegistry();
+    const loomPlugin =
+      (reg && typeof reg.getPlugin === "function" && reg.getPlugin("evidence-loom")) ||
+      plugins["evidence-loom"] ||
+      null;
     const provPlugin =
       (reg && typeof reg.getPlugin === "function" && reg.getPlugin("citation-provenance")) ||
       plugins["citation-provenance"] ||
+      null;
+    const organonPlugin =
+      (reg && typeof reg.getPlugin === "function" && reg.getPlugin("atelier-organon")) ||
+      plugins["atelier-organon"] ||
+      null;
+    const vfsPlugin =
+      (reg && typeof reg.getPlugin === "function" && reg.getPlugin("vault-fleet-sync")) ||
+      plugins["vault-fleet-sync"] ||
       null;
 
     const companions = [
@@ -10097,10 +10160,10 @@ class TaxonomyConstellationPlugin extends Plugin {
         active: Boolean(zdPlugin || bridgePlugin),
         version: zdPlugin?.manifest?.version || bridgePlugin?.manifest?.version || "",
         tooltip: zdPlugin
-          ? "Zotero Desk Layer 0 active (in-tab PDF reader, Personal & Group sync, annotation search)"
+          ? "L0 · Zotero Desk active (in-tab PDF reader, Personal & Group sync, Library Sentinel & Living Frontier)"
           : bridgePlugin
           ? "Zotero ⇄ Obsidian literature bridge active"
-          : "Optional: Zotero Desk Layer 0 (legacy ZotLit + ZotFlow Bridge supported)",
+          : "Optional: L0 · Zotero Desk (legacy ZotLit + ZotFlow Bridge supported)",
       },
       {
         id: "notetaker",
@@ -10108,8 +10171,17 @@ class TaxonomyConstellationPlugin extends Plugin {
         active: Boolean(ntPlugin),
         version: ntPlugin?.manifest?.version || "",
         tooltip: ntPlugin
-          ? "Taxonomy Note-Taker active (canonical 9-slot semantic palette)"
-          : "Optional: install Taxonomy Note-Taker for Alt+1..9 live manual coding & Summary Cards",
+          ? "L1 · Taxonomy Note-Taker active (canonical 9-slot semantic palette)"
+          : "Optional: install L1 · Taxonomy Note-Taker for Alt+1..9 live manual coding & Summary Cards",
+      },
+      {
+        id: "qualitative-studio",
+        label: "Qualitative Studio",
+        active: Boolean(qsPlugin),
+        version: qsPlugin?.manifest?.version || "",
+        tooltip: qsPlugin
+          ? "L1.5 · Qualitative Studio active (CAQDAS codebook, transcript waveform coder & local IRB Shield)"
+          : "Optional: install L1.5 · Qualitative Studio for empirical coding, inter-coder agreement & IRB Shield",
       },
       {
         id: "triage",
@@ -10117,24 +10189,51 @@ class TaxonomyConstellationPlugin extends Plugin {
         active: Boolean(tptPlugin),
         version: tptPlugin?.manifest?.version || "",
         tooltip: tptPlugin
-          ? "Taxonomy Triage active (auto-inheriting credentials & Research Objectives)"
-          : "Optional: install Taxonomy Triage for verbatim PDF & Note auto-highlighting & Visual Books",
+          ? "L2 · Taxonomy Triage active (auto-inheriting credentials & Research Objectives)"
+          : "Optional: install L2 · Taxonomy Triage for verbatim PDF & Note auto-highlighting & Visual Books",
       },
       {
         id: "constellation",
         label: "Constellation",
         active: true,
         version: this.manifest?.version || "1.12.6",
-        tooltip: "Taxonomy Constellation active (cross-corpus Louvain clusters, Swanson A-B-C bridges & 5-Zone Murals)",
+        tooltip: "L3 · Taxonomy Constellation active (cross-corpus Louvain clusters, Swanson A-B-C bridges & 5-Zone Murals)",
+      },
+      {
+        id: "evidence-loom",
+        label: "Evidence Loom",
+        active: Boolean(loomPlugin),
+        version: (loomPlugin && (loomPlugin.version || loomPlugin.manifest?.version)) || "",
+        tooltip: loomPlugin
+          ? "L3.5 · Evidence Loom active (dialectical pairs, claim weaving & OOXML/LaTeX/Typst manuscript compiler)"
+          : "Optional: install L3.5 · Evidence Loom for evidence cart weaving, N_eff meters & R&R rebuttal matrix",
       },
       {
         id: "provenance",
-        label: "Provenance",
+        label: "Citation Provenance",
         active: Boolean(provPlugin),
         version: (provPlugin && (provPlugin.version || provPlugin.manifest?.version)) || "",
         tooltip: provPlugin
-          ? "Citation Provenance Auditor active (Layer 4 verbatim, locator & retraction integrity rings)"
-          : "Optional: install Citation Provenance Auditor for live retraction rings & draft verification",
+          ? "L4 · Citation Provenance active (verbatim quote, page locator & retraction integrity rings)"
+          : "Optional: install L4 · Citation Provenance for live retraction rings & draft verification",
+      },
+      {
+        id: "atelier-organon",
+        label: "Atelier Organon",
+        active: Boolean(organonPlugin),
+        version: (organonPlugin && (organonPlugin.version || organonPlugin.manifest?.version)) || "",
+        tooltip: organonPlugin
+          ? "L5 · Atelier Organon active (citation-grounded AI Workbench & 7-Block Visual Blueprint Studio)"
+          : "Optional: install L5 · Atelier Organon for grounded synthesis threads & Blueprint Studio",
+      },
+      {
+        id: "vault-fleet-sync",
+        label: "Vault Fleet Sync",
+        active: Boolean(vfsPlugin),
+        version: (vfsPlugin && (vfsPlugin.version || vfsPlugin.manifest?.version)) || "",
+        tooltip: vfsPlugin
+          ? "L5 · Vault Fleet Sync active (multi-vault plugin, snippet, suite channel & secret relay matrix)"
+          : "Optional: install L5 · Vault Fleet Sync for multi-vault suite synchronization",
       },
     ];
 

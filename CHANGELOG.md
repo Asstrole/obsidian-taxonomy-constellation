@@ -3,6 +3,10 @@
 All notable changes to **Taxonomy Constellation for Obsidian** (`obsidian-taxonomy-constellation`) are documented here.
 
 
+## [1.12.12] - 2027-01-01
+
+- Dedicated 4-tab in-suite Synthesis Matrix [?] Visual Studio Guide with direct SynthesisMatrixBasesView routing, unit regression tests, and comprehensive 5-Lens Synthesis Matrix GitHub README documentation.
+
 ## [1.12.11] - 2027-01-01
 
 - Avionics Precision Instrument de-pilling across Constellation Graph & 5-Lens Synthesis Matrix, 100% Wayland zero-<select> custom Avionics popovers, wrapped modal footers, and 41-module in-suite Component Picker parity.

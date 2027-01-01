@@ -11,11 +11,11 @@
 <img src="docs/layer-badge.svg" height="26" alt="L3 · SYNTHESIS">
 
 <p><strong>Layer 3 · Cross-Corpus Synthesis Suite Plugin for Aporia Atelier</strong><br>
-<sub>Obsidian (Desktop &amp; Mobile) · <code>v1.12.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/zotero-taxonomy-constellation">Zotero 7–11 Edition</a></sub></p>
+<sub>Obsidian (Desktop &amp; Mobile) · <code>v1.12.12</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/zotero-taxonomy-constellation">Zotero 7–11 Edition</a></sub></p>
 
 <p><sub><a href="https://github.com/Asstrole/obsidian-taxonomy-zotero-sync">L0 · Zotero Desk</a> · <a href="https://github.com/Asstrole/zotero-library-sentinel">L0 · Sentinel</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-notetaker">L1 · Note-Taker</a> · <a href="https://github.com/Asstrole/obsidian-qualitative-studio">L1.5 · Qualitative</a> · <a href="https://github.com/Asstrole/obsidian-taxonomy-triage">L2 · Triage</a> · <strong>L3 · Constellation</strong> · <a href="https://github.com/Asstrole/obsidian-evidence-loom">L3.5 · Loom</a> · <a href="https://github.com/Asstrole/obsidian-citation-provenance">L4 · Provenance</a> · <a href="https://github.com/Asstrole/obsidian-atelier-organon">L5 · Organon</a> · <a href="https://github.com/Asstrole/obsidian-vault-fleet-sync">Fleet Sync</a> · <a href="https://github.com/Asstrole/aporia-atelier-mcp">MCP</a></sub></p>
 
-<p><sub><strong>Jump to:</strong> <a href="#whats-new-in-v1120">What's New</a> · <a href="#installation">Install</a> · <a href="#3-minute-worked-walkthrough-zero-config-starter-demo">60s Demo &amp; Quick Start</a> · <a href="#network--privacy-disclosure">Privacy &amp; Security</a> · <a href="TESTING.md">Testing &amp; Status</a> · <a href="#citing-in-academic-work-apa-7th--bibtex">Cite (APA 7)</a> · <a href="CHANGELOG.md">Changelog</a></sub></p>
+<p><sub><strong>Jump to:</strong> <a href="#whats-new-in-v11212">What's New</a> · <a href="#5-lens-interactive-obsidian-bases-synthesis-matrix-synthesis_matrixbase">5-Lens Synthesis Matrix</a> · <a href="#installation">Install</a> · <a href="#3-minute-worked-walkthrough-zero-config-starter-demo">60s Demo &amp; Quick Start</a> · <a href="#network--privacy-disclosure">Privacy &amp; Security</a> · <a href="TESTING.md">Testing &amp; Status</a> · <a href="#citing-in-academic-work-apa-7th--bibtex">Cite (APA 7)</a> · <a href="CHANGELOG.md">Changelog</a></sub></p>
 
 </div>
 
@@ -39,6 +39,11 @@
 ![Aporia Atelier Full-Suite Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
 
 ---
+
+### What's New in v1.12.12
+
+- **Overhauled `5-Lens Interactive Obsidian Bases Synthesis Matrix` (`Synthesis_Matrix.base`) & Dedicated 4-Tab `[?]` Visual Studio Guide:** Upgraded `SynthesisMatrixBasesView` (`1:1` Bento SVG & functional parity with Zotero Desktop's standalone `Synthesis Matrix`) across 4 `Views ⌄` presets and 5 console lenses (**`9 Slots`**, **`Objectives`**, **`Synthesis Dossier`**, **`Gaps & Mavericks`**, **`Methodology`**), adding the Semicircular `CODED COVERAGE %` Readiness SVG Gauge + 6 `aria-pressed` filter lamps + 9-slot spectrum strip, strict `[● Coded (N) | ON/OFF]` LED rocker, **live 2-way `#tier/*`, `#prisma/*`, `#stance/*` tag & YAML property sync** (`Hydrate YAML`), a multi-tab **Verbatim Passage Inspector** with `📚 Zotero` + Dual-Open **`[📄 PDF ↗ | ⧉]`** + **`[L<line> | ⧉]`** pop-outs, `.md`/`.csv` export with fail-closed IRB scrubbing, 2-way latched `● ✓ Share Kit` staging, and a dedicated 4-tab Dark/Light SVG **`[?]` Visual Studio Guide**.
+- **Constellation Avionics Precision-Instrument Overhaul & `100%` Wayland Zero-`<select>` Selectors:** Added a tab-reusing **`⊞ Matrix`** launcher, `⤢` staggered Paradigm-Shift Timeline Chart Lightbox, 14-candidate collision-free node labels (`0px` overprint), persistent single-row Master-Detail Provenance Drawer tabs (`⊞ Overview`, `🦉 Rev #2`, `⏳ Drift` + closeable `⚡ Arc ×` / `📄 Paper ×` / `🎲 Dice ×` / `👻 Pillar ×`), 2×2 interactive Epistemic Annunciator lamps, `[● UV | ON/OFF]` LED rocker, Dual-Open quote cards, atomic `.tmp`/`.bak` cross-session Atelier Cart persistence, and `0` native HTML `<select>` dropdowns.
 
 ### What's New in v1.12.0
 
@@ -149,6 +154,17 @@ Clicking **`📌 Insert Dialectical Pair`** inserts a citation-ready callout dir
 
 ---
 
+## 5-Lens Interactive Obsidian Bases Synthesis Matrix (`Synthesis_Matrix.base`)
+
+Click **`⊞ Matrix`** in the Constellation toolbar (or **`[Ⓐ]` Suite Orb → `L3 · Synthesis Matrix`**, or export/open any `.base` file using the `Synthesis Matrix` view type) to pivot your literature notes and Zotero-synced sources across an interactive Avionics console:
+
+1. **5 Console Lenses & 4 `Views ⌄` Presets:** Switch seamlessly across **`9 Slots`** (per-paper highlight counts across all 9 semantic categories), **`Objectives`** (coverage across active Research Objectives), **`Synthesis Dossier`** (thesis, claims & caveats), **`Gaps & Mavericks`** (Slot 7 open gaps, Slot 2 critiques & methodological outliers), and **`Methodology`** (paradigm, design class, sample `N`, reading tier, PRISMA status & Toulmin stance).
+2. **Semicircular Readiness Gauge & 6-Lamp Filter Annunciator:** Monitor **`CODED COVERAGE %`** live, latch **`[● Coded (N) | ON/OFF]`** to hide 0-highlight bibliography stubs, and click any of the 6 `aria-pressed` filter lamps or 9-slot chromatic spectrum bars to slice rows instantaneously.
+3. **2-Way `#tier/*` · `#prisma/*` · `#stance/*` Tag & YAML Parity:** Click **`Tier`**, **`PRISMA`**, or **`Stance`** cells (or **`Hydrate YAML`**) to persist classifications across clean frontmatter properties (`reading_tier`, `prisma_status`, `stance`) and canonical `#tier/*`, `#prisma/*`, `#stance/*` tags — syncing 2-way with Zotero Desktop's standalone `Synthesis Matrix`.
+4. **Verbatim Passage Inspector, Dual-Open `[⧉]` Pop-Outs & IRB-Safe Exports:** Click any row or slot cell to read grouped verbatim passages, jump directly to **`📚 Zotero`**, **`[📄 PDF ↗ | ⧉]`** (in-tab Zotero Desk PDF Reader or floating window), or **`[L<line> | ⧉]`** (Markdown note line or pop-out window), stage the matrix via **`● ✓ Share Kit`**, or export human-readable **`.md`** and **`.csv`** matrices through **`💾 Export ▾`**. Click **`?`** in the Matrix masthead anytime for the 4-tab Visual Studio Guide.
+
+---
+
 ## 5-Zone Panoramic Corpus Murals, `.base` Matrices & Standalone HTML Briefs
 
 ![5-Zone Zero-Overlap Panoramic Corpus Synthesis Mural](docs/mural-preview.svg)
@@ -231,25 +247,25 @@ npm test
 ## Companion Aporia Atelier Suite
 
 Taxonomy Constellation works 100% standalone and pairs seamlessly across the modular local-first ecosystem:
-- **Layer 0 · [Zotero Desk](https://github.com/Asstrole/obsidian-taxonomy-zotero-sync) (`v1.18.0`) & [Library Sentinel](https://github.com/Asstrole/zotero-library-sentinel) (`v1.3.0`):** Native Zotero 7–11 `localhost:23119` 3-pane library browser, in-tab PDF Reader, Visual Template Studio, and APA 7 / preprint hygiene.
-- **Layer 1 · [Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) (`v1.16.0`) & [for Zotero 7–11](https://github.com/Asstrole/zotero-taxonomy-notetaker) (`v1.16.0`):** 9-slot semantic coding, hierarchical `#subcode` chips, Vertical Edge Rail, Batch Recolor, and WCAG 2.1 Contrast Auditor.
-- **Layer 1.5 · [Qualitative Studio for Obsidian](https://github.com/Asstrole/obsidian-qualitative-studio) (`v1.3.4`) & [for Zotero 7–11](https://github.com/Asstrole/zotero-qualitative-studio) (`v1.0.0`):** Plain-Markdown & Zotero CAQDAS codebook tree, synced `.vtt`/`.srt` waveforms, co-occurrence heatmaps, saturation curves, IRB Shield, and REFI-QDA `.qdpx`.
-- **Layer 2 · [Taxonomy Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage) (`v1.33.4`) & [for Zotero 7–11](https://github.com/Asstrole/zotero-taxonomy-triage) (`v1.32.4`):** Verbatim & `$0.00` offline multimodal triage, 9-tab Aporia Atelier Command Center (`📜 Study Chronicle` & 6-folder Share Kits), 350k NotebookLM compiler, Visual Books, and FSRS Anki `.apkg`.
-- **Layers 3.5–5 · [Evidence Loom](https://github.com/Asstrole/obsidian-evidence-loom) (`v1.4.4` / [Zotero](https://github.com/Asstrole/zotero-evidence-loom) `v1.0.0`), [Citation Provenance Auditor](https://github.com/Asstrole/obsidian-citation-provenance) (`v1.7.4` / `v1.1.4`), [Atelier Organon](https://github.com/Asstrole/obsidian-atelier-organon) (`v1.0.4` / `v1.1.4`), [Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync) (`v2.0.4`), & [Aporia Atelier MCP](https://github.com/Asstrole/aporia-atelier-mcp) (`v1.2.0` · 33 tools · 6 resources · 6 prompts).**
+- **Layer 0 · [Zotero Desk](https://github.com/Asstrole/obsidian-taxonomy-zotero-sync) (`v1.18.14`) & [Library Sentinel](https://github.com/Asstrole/zotero-library-sentinel) (`v1.3.14`):** Native Zotero 7–11 `localhost:23119` 3-pane library browser, Living Frontier snowballing & Batch Bibliography Chaser, in-tab PDF Reader, Visual Template Studio, and 7-channel APA 7 / preprint hygiene.
+- **Layer 1 · [Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) (`v1.16.11`) & [for Zotero 7–11](https://github.com/Asstrole/zotero-taxonomy-notetaker) (`v1.16.11`):** 9-slot semantic coding, hierarchical `#subcode` chips, Vertical Edge Rail, Batch Recolor, and WCAG 2.1 Contrast Auditor.
+- **Layer 1.5 · [Qualitative Studio for Obsidian](https://github.com/Asstrole/obsidian-qualitative-studio) (`v1.3.11`) & [for Zotero 7–11](https://github.com/Asstrole/zotero-qualitative-studio) (`v1.0.7`):** Plain-Markdown & Zotero CAQDAS codebook tree, synced `.vtt`/`.srt` waveforms, co-occurrence heatmaps, saturation curves, IRB Shield, and REFI-QDA `.qdpx`.
+- **Layer 2 · [Taxonomy Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage) (`v1.33.11`) & [for Zotero 7–11](https://github.com/Asstrole/zotero-taxonomy-triage) (`v1.32.12`):** Verbatim & `$0.00` offline multimodal triage, 8-tab Aporia Atelier Command Center + Global Package & Share Console (`📜 Study Chronicle` & 6-Bay Share Kits), 350k NotebookLM compiler, Visual Books, and FSRS Anki `.apkg`.
+- **Layers 3.5–5 · [Evidence Loom](https://github.com/Asstrole/obsidian-evidence-loom) (`v1.4.11` / [Zotero](https://github.com/Asstrole/zotero-evidence-loom) `v1.0.7`), [Citation Provenance](https://github.com/Asstrole/obsidian-citation-provenance) (`v1.7.11` / [Zotero](https://github.com/Asstrole/zotero-citation-provenance) `v1.1.12`), [Atelier Organon](https://github.com/Asstrole/obsidian-atelier-organon) (`v1.0.11` / [Zotero](https://github.com/Asstrole/zotero-atelier-organon) `v1.1.11`), [Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync) (`v2.0.11`), & [Aporia Atelier MCP](https://github.com/Asstrole/aporia-atelier-mcp) (`v1.2.0` · 33 tools · 6 resources · 6 prompts).**
 
 ## Citing in Academic Work (APA 7th & BibTeX)
 
 Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff) (used by GitHub's *Cite this repository* sidebar), and offline test scope plus Public Beta limitations are documented in [`TESTING.md`](TESTING.md).
 
 **APA 7th Edition (§10.10 Computer Software):**
-> Aporia Atelier. (2026). *Taxonomy Constellation for Obsidian* (Version 1.12.0) [Computer software]. https://github.com/Asstrole/obsidian-taxonomy-constellation
+> Aporia Atelier. (2026). *Taxonomy Constellation for Obsidian* (Version 1.12.12) [Computer software]. https://github.com/Asstrole/obsidian-taxonomy-constellation
 
 **BibTeX:**
 ```bibtex
 @software{aporia_atelier_obsidian_taxonomy_constellation_2026,
   author  = {{Aporia Atelier}},
   title   = {Taxonomy Constellation for Obsidian},
-  version = {1.12.0},
+  version = {1.12.12},
   year    = {2026},
   url     = {https://github.com/Asstrole/obsidian-taxonomy-constellation},
   license = {MIT}

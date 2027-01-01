@@ -1759,3 +1759,20 @@ test("Battery 07 Step 03 regressions: strict [Coded] filter, page-label guard (n
   assert.ok(demo.offlineGraph.chronologicalDrift.eras.length >= 2, "8-paper Demo Corpus yields >= 2 chronological eras");
   assert.ok(demo.offlineGraph.chronologicalDrift.eras[0].sourceCount >= 2);
 });
+
+test("In-suite synthesis-matrix Studio Guide (api._rev >= 5) exposes 4 tabs, Dark/Light SVGs, and 41-module catalog", () => {
+  const PipeCore = require("../src/core/pipeline-guide-core.js");
+  assert.ok(Number(PipeCore._rev) >= 5, "pipeline-guide-core _rev bumped to >= 5");
+  assert.equal(PipeCore.SUITE_COMPONENT_VISUAL_CATALOG.length, 41, "41 strictly in-suite components");
+  const spec = PipeCore.getStudioGuideSpec("synthesis-matrix");
+  assert.ok(spec && spec.id === "synthesis-matrix", "synthesis-matrix Studio Guide registered");
+  assert.equal(spec.tabs.length, 4, "synthesis-matrix Studio Guide has 4 tabs");
+  for (const t of spec.tabs) {
+    const svgDark = PipeCore.renderStudioGuideTabSVG("synthesis-matrix", t.id, "dark");
+    const svgLight = PipeCore.renderStudioGuideTabSVG("synthesis-matrix", t.id, "light");
+    assert.ok(svgDark.startsWith("<svg") && svgDark.endsWith("</svg>"), `dark SVG valid for ${t.id}`);
+    assert.ok(svgLight.startsWith("<svg") && svgLight.endsWith("</svg>"), `light SVG valid for ${t.id}`);
+  }
+  const bento = PipeCore.renderStudioGuideBentoLogoSVG("synthesis-matrix", "dark");
+  assert.ok(bento.includes("<svg"), "synthesis-matrix Bento logo renders");
+});

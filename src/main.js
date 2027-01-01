@@ -6317,14 +6317,27 @@ const SynthesisMatrixBasesView = BasesViewBase
               type: "button",
               cls: "aa-guide-icon-btn is-compact",
             });
-            quickGuideBtn.setAttribute("aria-label", "How to Read Your Constellation & Synthesis Matrix Guide");
+            quickGuideBtn.setAttribute("aria-label", "Open 4-Tab Synthesis Matrix Visual Studio Guide");
             if (typeof PipelineGuideUI.mountGuideQuestionIcon === "function") {
               PipelineGuideUI.mountGuideQuestionIcon(quickGuideBtn, 13);
             } else {
               quickGuideBtn.textContent = "?";
             }
-            setObsTip(quickGuideBtn, "How to Read Your Constellation & Synthesis Matrix Guide");
+            setObsTip(quickGuideBtn, "Open 4-Tab Synthesis Matrix Visual Studio Guide");
             quickGuideBtn.addEventListener("click", () => {
+              if (PipelineGuideUI && typeof PipelineGuideUI.openStudioGuideModal === "function") {
+                PipelineGuideUI.openStudioGuideModal(this.app, "synthesis-matrix", {
+                  sourceEl: quickGuideBtn,
+                  actions: [
+                    {
+                      label: "🌌 Constellation Graph Guide",
+                      closeOnClick: true,
+                      onClick: () => PipelineGuideUI.openStudioGuideModal(this.app, "taxonomy-constellation", { sourceEl: quickGuideBtn }),
+                    },
+                  ],
+                });
+                return;
+              }
               openTctModal(
                 new HowToReadConstellationModal(this.app, this.plugin, async () => {
                   const view = await this.plugin.activateView(quickGuideBtn);
@@ -9731,6 +9744,16 @@ class TaxonomyConstellationPlugin extends Plugin {
                 compact: true,
                 sourcePluginId: "taxonomy-constellation",
                 sourcePluginName: "Taxonomy Constellation",
+              });
+            }
+            if (typeof PipelineGuideUI.openStudioGuideModal === "function") {
+              const fbGuideBtn = brandRight.createEl("button", { type: "button", cls: "aa-guide-icon-btn is-compact" });
+              fbGuideBtn.setAttribute("aria-label", "Open 4-Tab Synthesis Matrix Visual Studio Guide");
+              if (typeof PipelineGuideUI.mountGuideQuestionIcon === "function") PipelineGuideUI.mountGuideQuestionIcon(fbGuideBtn, 13);
+              else fbGuideBtn.textContent = "?";
+              setObsTip(fbGuideBtn, "Open 4-Tab Synthesis Matrix Visual Studio Guide");
+              fbGuideBtn.addEventListener("click", () => {
+                PipelineGuideUI.openStudioGuideModal(this.app, "synthesis-matrix", { sourceEl: fbGuideBtn });
               });
             }
             appendTctAporiaAtelierMark(brandRight, "Synthesis Matrix", { iconOnly: true });

@@ -3,6 +3,11 @@
 All notable changes to **Taxonomy Constellation for Obsidian** (`obsidian-taxonomy-constellation`) are documented here.
 
 
+## [1.12.13] - 2027-01-01
+
+- **Slim Avionics Sidebar Accordion Sync & Illuminated Channel Tabs:** Synced the `9`-way single-line sidebar accordion rack (`pipeline-guide-ui.js` & `APORIA_UNIFIED_HEADER_CSS`), illuminated `.aa-underline-tab.is-active` channel keys across Provenance Drawer and `[?]` Visual Studio Guides, content-aware sidebar height rebalancing, and dynamic `.status-bar` bottom clearance.
+- **VS-Code-Style Native Top-Tab Click-to-Fold (`aporia-ui-prefs.json`):** Clicking an already-selected native Obsidian sidebar tab icon folds that pane down to its `40px` icon strip (with persisted fold state and sidebar context-menu toggle).
+
 ## [1.12.12] - 2027-01-01
 
 - Dedicated 4-tab in-suite Synthesis Matrix [?] Visual Studio Guide with direct SynthesisMatrixBasesView routing, unit regression tests, and comprehensive 5-Lens Synthesis Matrix GitHub README documentation.
